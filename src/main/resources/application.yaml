@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: stride-backend
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/stride}
+    username: ${DB_USER:prathameshchavan}
+    password: ${DB_PASS:admin}
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+
+server:
+  servlet:
+    context-path: /api
+
+jwt:
+  secretKey: 'ads9f6askj3h4k1hf86asdfiahkjh34a789s6df89ayshkjh3jkh786adsf78ay'

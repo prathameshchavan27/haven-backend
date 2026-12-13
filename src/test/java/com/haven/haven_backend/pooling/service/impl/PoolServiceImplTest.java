@@ -1,0 +1,406 @@
+package com.haven.haven_backend.pooling.service.impl;
+
+import com.haven.haven_backend.common.enums.ApprovalStatus;
+import com.haven.haven_backend.common.enums.PoolStatus;
+import com.haven.haven_backend.common.enums.PoolType;
+import com.haven.haven_backend.common.enums.VehicleCategory;
+import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
+import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
+import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
+import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
+import com.haven.haven_backend.pooling.dto.response.PoolMemberResponse;
+import com.haven.haven_backend.pooling.dto.response.PoolResponse;
+import com.haven.haven_backend.pooling.dto.response.TransportPoolDetailsResponse;
+import com.haven.haven_backend.pooling.entity.HostelHub;
+import com.haven.haven_backend.pooling.entity.Pool;
+import com.haven.haven_backend.pooling.entity.PoolMember;
+import com.haven.haven_backend.pooling.mapper.PoolMapper;
+import com.haven.haven_backend.pooling.repository.HostelRepository;
+import com.haven.haven_backend.pooling.repository.PoolMemberRepository;
+import com.haven.haven_backend.pooling.repository.PoolRepository;
+import com.haven.haven_backend.pooling.strategy.PoolStrategy;
+import com.haven.haven_backend.pooling.strategy.PoolStrategyFactory;
+import com.haven.haven_backend.support.TestSecurity;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class PoolServiceImplTest {
+
+    @Mock private PoolStrategyFactory poolStrategyFactory;
+    @Mock private PoolRepository poolRepository;
+    @Mock private HostelRepository hostelRepository;
+    @Mock private PoolMemberRepository poolMemberRepository;
+    @Mock private PoolMapper poolMapper;
+    @Mock private PoolStrategy strategy;
+
+    @InjectMocks
+    private PoolServiceImpl poolService;
+
+    private final UUID userExternalId = UUID.randomUUID();
+    private final UUID poolExternalId = UUID.randomUUID();
+    private final UUID hubExternalId = UUID.randomUUID();
+    private final UUID waypointExternalId = UUID.randomUUID();
+    private final PoolDetailsResponse details =
+            new TransportPoolDetailsResponse("Gate", UUID.randomUUID(), "Baga Beach", VehicleCategory.CAB, null);
+
+    private User user;
+
+    @BeforeEach
+    void setUp() {
+        user = TestSecurity.user(1L, userExternalId);
+        TestSecurity.authenticateAs(user);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TestSecurity.clear();
+    }
+
+    private HostelHub hub() {
+        return HostelHub.builder().id(5L).externalId(hubExternalId).build();
+    }
+
+    private Pool openPool(int capacity, int filledSeats) {
+        return Pool.builder()
+                .id(10L)
+                .externalId(poolExternalId)
+                .type(PoolType.TRANSPORT)
+                .ownerId(UUID.randomUUID())
+                .hostelHub(hub())
+                .capacity(capacity)
+                .filledSeats(filledSeats)
+                .status(PoolStatus.OPEN)
+                .build();
+    }
+
+    private CreatePoolRequest createRequest(Boolean creatorJoining) {
+        return new CreatePoolRequest(
+                PoolType.TRANSPORT, hubExternalId, 4, creatorJoining,
+                "Gate", waypointExternalId, VehicleCategory.CAB, null,
+                null, null, null
+        );
+    }
+
+    @Nested
+    class CreatePool {
+
+        @Test
+        void creatorJoiningTakesOneSeatAndIsConfirmed() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(hostelRepository.findByExternalId(hubExternalId)).thenReturn(Optional.of(hub()));
+            when(strategy.getDetailsResponse(any())).thenReturn(details);
+
+            PoolResponse response = poolService.createPool(createRequest(true));
+
+            ArgumentCaptor<Pool> savedPool = ArgumentCaptor.forClass(Pool.class);
+            verify(poolRepository).save(savedPool.capture());
+            assertThat(savedPool.getValue().getOwnerId()).isEqualTo(userExternalId);
+            assertThat(savedPool.getValue().getStatus()).isEqualTo(PoolStatus.OPEN);
+            verify(strategy).createDetails(savedPool.getValue(), createRequest(true));
+
+            ArgumentCaptor<PoolMember> member = ArgumentCaptor.forClass(PoolMember.class);
+            verify(poolMemberRepository).save(member.capture());
+            assertThat(member.getValue().getPassengerId()).isEqualTo(userExternalId);
+            assertThat(member.getValue().getApprovalStatus()).isEqualTo(ApprovalStatus.CONFIRMED);
+            assertThat(member.getValue().getRequestedSeats()).isEqualTo(1);
+
+            assertThat(response.filledSeats()).isEqualTo(1);
+            assertThat(response.availableSeats()).isEqualTo(3);
+            assertThat(response.ownerId()).isEqualTo(userExternalId);
+            assertThat(response.hostelHubId()).isEqualTo(hubExternalId);
+            assertThat(response.details()).isSameAs(details);
+        }
+
+        @Test
+        void creatorNotJoiningLeavesAllSeatsFree() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(hostelRepository.findByExternalId(hubExternalId)).thenReturn(Optional.of(hub()));
+
+            PoolResponse response = poolService.createPool(createRequest(false));
+
+            verify(poolMemberRepository, never()).save(any());
+            assertThat(response.filledSeats()).isZero();
+            assertThat(response.availableSeats()).isEqualTo(4);
+        }
+
+        @Test
+        void nullCreatorJoiningIsTreatedAsNotJoining() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(hostelRepository.findByExternalId(hubExternalId)).thenReturn(Optional.of(hub()));
+
+            PoolResponse response = poolService.createPool(createRequest(null));
+
+            verify(poolMemberRepository, never()).save(any());
+            assertThat(response.filledSeats()).isZero();
+        }
+
+        @Test
+        void unknownHostelHubIsNotFoundAndNothingIsSaved() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(hostelRepository.findByExternalId(hubExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.createPool(createRequest(true)))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("HOSTEL_HUB");
+            verify(poolRepository, never()).save(any());
+        }
+    }
+
+    @Nested
+    class GetPool {
+
+        @Test
+        void returnsPoolWithDetails() {
+            Pool pool = openPool(4, 1);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(strategy.getDetailsResponse(pool)).thenReturn(details);
+
+            PoolResponse response = poolService.getPool(poolExternalId);
+
+            assertThat(response.externalId()).isEqualTo(poolExternalId);
+            assertThat(response.hostelHubId()).isEqualTo(hubExternalId);
+            assertThat(response.availableSeats()).isEqualTo(3);
+            assertThat(response.details()).isSameAs(details);
+        }
+
+        @Test
+        void poolWithoutHubHasNullHubId() {
+            Pool pool = openPool(4, 1);
+            pool.setHostelHub(null);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+
+            assertThat(poolService.getPool(poolExternalId).hostelHubId()).isNull();
+        }
+
+        @Test
+        void unknownPoolIsNotFound() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.getPool(poolExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("POOL");
+        }
+    }
+
+    @Nested
+    class JoinPool {
+
+        @Test
+        void newPassengerJoinsAsPending() {
+            Pool pool = openPool(4, 1);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            when(poolMemberRepository.existsByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(false);
+
+            JoinPoolResponse response = poolService.joinPool(poolExternalId, 2);
+
+            ArgumentCaptor<PoolMember> member = ArgumentCaptor.forClass(PoolMember.class);
+            verify(poolMemberRepository).save(member.capture());
+            assertThat(member.getValue().getPassengerId()).isEqualTo(userExternalId);
+            assertThat(member.getValue().getRequestedSeats()).isEqualTo(2);
+            assertThat(response.approvalStatus()).isEqualTo(ApprovalStatus.PENDING);
+            assertThat(response.poolExternalId()).isEqualTo(poolExternalId);
+            assertThat(response.requestedSeats()).isEqualTo(2);
+        }
+
+        @Test
+        void canRequestExactlyTheRemainingSeats() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+
+            assertThat(poolService.joinPool(poolExternalId, 3).approvalStatus())
+                    .isEqualTo(ApprovalStatus.PENDING);
+        }
+
+        @Test
+        void rejectsWhenNotEnoughSeats() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 3)));
+
+            assertThatThrownBy(() -> poolService.joinPool(poolExternalId, 2))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Not enough seats available in the pool");
+            verify(poolMemberRepository, never()).save(any());
+        }
+
+        @Test
+        void rejectsWhenPoolIsNotOpen() {
+            Pool pool = openPool(4, 4);
+            pool.setStatus(PoolStatus.LOCKED);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+
+            assertThatThrownBy(() -> poolService.joinPool(poolExternalId, 1))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Pool is not open for joining");
+        }
+
+        @Test
+        void rejectsPassengerWhoAlreadyJoined() {
+            PoolMember existing = PoolMember.builder().approvalStatus(ApprovalStatus.PENDING).build();
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+            when(poolMemberRepository.existsByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(true);
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(existing));
+
+            assertThatThrownBy(() -> poolService.joinPool(poolExternalId, 1))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("User has already joined the pool");
+        }
+
+        @Test
+        void cancelledPassengerRejoinsAsPending() {
+            UUID memberExternalId = UUID.randomUUID();
+            PoolMember cancelled = PoolMember.builder()
+                    .externalId(memberExternalId)
+                    .approvalStatus(ApprovalStatus.CANCELLED)
+                    .build();
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+            when(poolMemberRepository.existsByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(true);
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(cancelled));
+
+            JoinPoolResponse response = poolService.joinPool(poolExternalId, 1);
+
+            assertThat(cancelled.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
+            assertThat(response.poolMemberExternalId()).isEqualTo(memberExternalId);
+            assertThat(response.approvalStatus()).isEqualTo(ApprovalStatus.PENDING);
+            verify(poolMemberRepository, never()).save(any());
+        }
+
+        @Test
+        void unknownPoolIsNotFound() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.joinPool(poolExternalId, 1))
+                    .isInstanceOf(ResourceNotFoundException.class);
+        }
+    }
+
+    @Nested
+    class Members {
+
+        private PoolMember member(UUID passengerId, ApprovalStatus status) {
+            return PoolMember.builder()
+                    .externalId(UUID.randomUUID())
+                    .passengerId(passengerId)
+                    .requestedSeats(2)
+                    .approvalStatus(status)
+                    .build();
+        }
+
+        @Test
+        void ownerSeesAllMembers() {
+            Pool pool = openPool(4, 1);
+            pool.setOwnerId(userExternalId);
+            PoolMember pending = member(UUID.randomUUID(), ApprovalStatus.PENDING);
+            PoolMember cancelled = member(UUID.randomUUID(), ApprovalStatus.CANCELLED);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(pending, cancelled));
+
+            List<PoolMemberResponse> members = poolService.getPoolMembers(poolExternalId);
+
+            assertThat(members).extracting(PoolMemberResponse::externalId)
+                    .containsExactly(pending.getExternalId(), cancelled.getExternalId());
+            assertThat(members.getFirst()).isEqualTo(new PoolMemberResponse(
+                    pending.getExternalId(), poolExternalId, pending.getPassengerId(), ApprovalStatus.PENDING, 2));
+        }
+
+        @Test
+        void nonOwnerCannotListMembers() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+
+            assertThatThrownBy(() -> poolService.getPoolMembers(poolExternalId))
+                    .isInstanceOf(ForbiddenOperationException.class)
+                    .hasMessage("Only the pool owner can view pool members.");
+            verify(poolMemberRepository, never()).findByPoolId(any());
+        }
+
+        @Test
+        void listingMembersOfUnknownPoolIsNotFound() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.getPoolMembers(poolExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("POOL");
+        }
+
+        @Test
+        void passengerFindsTheirOwnMembership() {
+            PoolMember mine = member(userExternalId, ApprovalStatus.CONFIRMED);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 2)));
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(mine));
+
+            assertThat(poolService.getMyMembership(poolExternalId)).isEqualTo(new PoolMemberResponse(
+                    mine.getExternalId(), poolExternalId, userExternalId, ApprovalStatus.CONFIRMED, 2));
+        }
+
+        @Test
+        void cancelledMembershipIsStillReturned() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId))
+                    .thenReturn(Optional.of(member(userExternalId, ApprovalStatus.CANCELLED)));
+
+            assertThat(poolService.getMyMembership(poolExternalId).approvalStatus())
+                    .isEqualTo(ApprovalStatus.CANCELLED);
+        }
+
+        @Test
+        void userWhoNeverJoinedHasNoMembership() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.getMyMembership(poolExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("POOL_MEMBER");
+        }
+
+        @Test
+        void myMembershipInUnknownPoolIsNotFound() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.getMyMembership(poolExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("POOL");
+        }
+    }
+
+    @Test
+    void getPoolsMapsEachPoolWithItsDetails() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Pool pool = openPool(4, 2);
+        when(poolRepository.findPools(PoolType.TRANSPORT, PoolStatus.OPEN, pageable))
+                .thenReturn(new PageImpl<>(List.of(pool), pageable, 1));
+        when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+        when(strategy.getDetailsResponse(pool)).thenReturn(details);
+
+        Page<PoolResponse> page = poolService.getPools(pageable, PoolType.TRANSPORT, PoolStatus.OPEN);
+
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        PoolResponse response = page.getContent().getFirst();
+        assertThat(response.externalId()).isEqualTo(poolExternalId);
+        assertThat(response.availableSeats()).isEqualTo(2);
+        assertThat(response.details()).isSameAs(details);
+    }
+}

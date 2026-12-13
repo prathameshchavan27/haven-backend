@@ -1,0 +1,139 @@
+package com.haven.haven_backend.identity.service;
+
+
+import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
+import com.haven.haven_backend.identity.dto.request.CompleteProfileRequest;
+import com.haven.haven_backend.identity.dto.request.SignUpDto;
+import com.haven.haven_backend.identity.dto.UserDto;
+import com.haven.haven_backend.identity.dto.response.UserProfileResponse;
+import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.identity.mapper.IdentityMapper;
+import com.haven.haven_backend.identity.repository.UserRepository;
+import com.haven.haven_backend.masterdata.entity.State;
+import com.haven.haven_backend.masterdata.repository.StateRepository;
+import lombok.RequiredArgsConstructor;
+import org.modelmapper.ModelMapper;
+import org.springframework.security.authentication.BadCredentialsException;
+
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class UserService implements UserDetailsService {
+
+    private final UserRepository userRepository;
+    private final ModelMapper modelMapper;
+    private final PasswordEncoder passwordEncoder;
+    private final StateRepository stateRepository;
+    private final IdentityMapper identityMapper;
+
+    @Override
+    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+        return userRepository.findByEmail(username)
+                .orElseThrow(() -> new BadCredentialsException("User with email "+ username +" not found"));
+    }
+
+    public User getUserByExternalId(UUID userExternalId) {
+        return userRepository.findByExternalId(userExternalId).orElseThrow(() -> new ResourceNotFoundException("USER","User with id "+ userExternalId +
+                " not found"));
+    }
+
+    public User getUsrByEmail(String email) {
+        return userRepository.findByEmail(email).orElse(null);
+    }
+
+
+    public UserDto signUp(SignUpDto signUpDto) {
+        Optional<User> user = userRepository.findByEmail(signUpDto.email());
+        if(user.isPresent()) {
+            throw new BadCredentialsException("User with email already exits "+ signUpDto.email());
+        }
+
+        User toBeCreatedUser = User.builder()
+                .email(signUpDto.email())
+                .username(signUpDto.username())
+                .passwordHash(passwordEncoder.encode(signUpDto.password()))
+                .isProfileComplete(false)
+                .build();
+
+        User savedUser = userRepository.save(toBeCreatedUser);
+        return new UserDto(
+                savedUser.getExternalId(),
+                savedUser.getEmail(),
+                savedUser.getUsername()
+        );
+    }
+
+    public User save(User newUser) {
+        return userRepository.save(newUser);
+    }
+
+    public UserProfileResponse completeProfile(CompleteProfileRequest request) {
+        User u = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        User user = userRepository.findByExternalId(u.getExternalId())
+                .orElseThrow(() -> new ResourceNotFoundException("USER", "Profile context not found"));
+        if (request.stateId() != null) {
+            State preSeededState = stateRepository.findById(request.stateId())
+                    .orElseThrow(() -> new ResourceNotFoundException("LOCATION", "Selected location region does not exist"));
+            user.setState(preSeededState);
+        }
+
+        user.setHometown(request.hometown());
+        user.getTravelTags().clear();
+        user.getTravelTags().addAll(request.travelTags());
+        user.setIsProfileComplete(true);
+        userRepository.save(user);
+
+
+        return new UserProfileResponse(
+                user.getExternalId(),
+                user.getUsername(),
+                user.getHometown(),
+                user.getState() != null ? user.getState().getName() : null,
+                user.getState() != null && user.getState().getCountry() != null ? user.getState().getCountry().getName() : null,
+                user.getState() != null && user.getState().getCountry() != null ? user.getState().getCountry().getIsoCode() : null,
+                user.getIsProfileComplete(),
+                user.getTravelTags()
+        );
+    }
+
+    public UserProfileResponse getUserProfile() {
+        User u = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        User user = userRepository.findProfileByExternalId(u.getExternalId())
+                .orElseThrow(() -> new ResourceNotFoundException("USER", "Profile context not found"));
+        System.out.println(user.getTravelTags());
+        return identityMapper.toUserProfileResponse(user);
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

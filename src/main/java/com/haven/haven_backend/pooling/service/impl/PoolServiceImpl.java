@@ -1,0 +1,267 @@
+package com.haven.haven_backend.pooling.service.impl;
+
+import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
+import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
+import com.haven.haven_backend.common.enums.ApprovalStatus;
+import com.haven.haven_backend.common.enums.PoolStatus;
+import com.haven.haven_backend.common.enums.PoolType;
+import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
+import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
+import com.haven.haven_backend.pooling.dto.response.PoolMemberResponse;
+import com.haven.haven_backend.pooling.dto.response.PoolResponse;
+import com.haven.haven_backend.pooling.entity.HostelHub;
+import com.haven.haven_backend.pooling.entity.Pool;
+import com.haven.haven_backend.pooling.entity.PoolMember;
+import com.haven.haven_backend.pooling.mapper.PoolMapper;
+import com.haven.haven_backend.pooling.repository.HostelRepository;
+import com.haven.haven_backend.pooling.repository.PoolMemberRepository;
+import com.haven.haven_backend.pooling.repository.PoolRepository;
+import com.haven.haven_backend.pooling.service.PoolService;
+import com.haven.haven_backend.pooling.strategy.PoolStrategy;
+import com.haven.haven_backend.pooling.strategy.PoolStrategyFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@Transactional
+@RequiredArgsConstructor
+@Slf4j
+public class PoolServiceImpl implements PoolService {
+    private final PoolStrategyFactory poolStrategyFactory;
+    private final PoolRepository poolRepository;
+    private final HostelRepository hostelRepository;
+    private final PoolMemberRepository poolMemberRepository;
+    private final PoolMapper poolMapper;
+    @Override
+    @Transactional
+    public PoolResponse createPool(CreatePoolRequest request) {
+
+        PoolStrategy strategy =
+                poolStrategyFactory.getStrategy(request.type());
+
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+
+        HostelHub hostelHub = hostelRepository.findByExternalId(request.hostelHubId())
+                .orElseThrow(() -> new ResourceNotFoundException("HOSTEL_HUB", request.hostelHubId()));
+
+        Pool pool = Pool.builder()
+                .ownerId(user.getExternalId())
+                .status(PoolStatus.OPEN)
+                .capacity(request.capacity())
+                .type(request.type())
+                .hostelHub(hostelHub)
+                .build();
+
+        poolRepository.save(pool);
+
+
+        strategy.createDetails(pool, request);
+
+        PoolDetailsResponse details = strategy.getDetailsResponse(pool);
+
+
+
+        if(Boolean.TRUE.equals(request.creatorJoining())) {
+
+            log.info("Creating PoolMember: userId={}, poolId={}",
+                    user.getExternalId(),
+                    pool.getId());
+
+            PoolMember member = PoolMember.builder()
+                    .pool(pool)
+                    .passengerId(user.getExternalId())
+                    .requestedSeats(1)
+                    .approvalStatus(ApprovalStatus.CONFIRMED)
+                    .build();
+            poolMemberRepository.save(member);
+            pool.setFilledSeats(1);
+        }else {
+            pool.setFilledSeats(0);
+        }
+
+        return new PoolResponse(
+                pool.getExternalId(),
+                pool.getType(),
+                pool.getOwnerId(),
+                pool.getHostelHub().getExternalId(),
+                pool.getCapacity(),
+                pool.getFilledSeats(),
+                pool.getCapacity() - pool.getFilledSeats(),
+                pool.getStatus(),
+                details,
+                pool.getCreatedAt(),
+                pool.getUpdatedAt()
+        );
+    }
+
+    @Override
+    public PoolResponse getPool(UUID poolExternalId) {
+        Pool pool = poolRepository.findByExternalId(poolExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
+
+        PoolStrategy strategy = poolStrategyFactory.getStrategy(pool.getType());
+
+        PoolDetailsResponse details = strategy.getDetailsResponse(pool);
+
+        return new PoolResponse(
+                pool.getExternalId(),
+                pool.getType(),
+                pool.getOwnerId(),
+                pool.getHostelHub() != null
+                        ? pool.getHostelHub().getExternalId()
+                        : null,
+                pool.getCapacity(),
+                pool.getFilledSeats(),
+                pool.getCapacity() - pool.getFilledSeats(),
+                pool.getStatus(),
+                details,
+                pool.getCreatedAt(),
+                pool.getUpdatedAt()
+        );
+    }
+
+    @Override
+    public JoinPoolResponse joinPool(UUID poolExternalId, Integer requestedSeats) {
+        if (requestedSeats == null || requestedSeats < 1) {
+            throw new IllegalArgumentException("requestedSeats must be at least 1");
+        }
+
+        Pool pool = poolRepository.findByExternalId(poolExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
+
+        if (pool.getStatus() != PoolStatus.OPEN) {
+            throw new IllegalStateException("Pool is not open for joining");
+        }
+
+        User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+
+        PoolMember existing =
+                poolMemberRepository.findByPoolIdAndPassengerId(pool.getId(), user.getExternalId()).orElse(null);
+
+        if (existing!=null && existing.getApprovalStatus() != ApprovalStatus.CANCELLED) {
+            throw new IllegalStateException("User has already joined the pool");
+        }
+
+        if (pool.getCapacity() - pool.getFilledSeats() < requestedSeats) {
+            throw new IllegalStateException("Not enough seats available in the pool");
+        }
+
+        PoolMember member;
+        if (existing != null) {
+            // Rejoining after a cancellation: reuse the row, because (pool_id, passenger_id) is unique.
+            member = existing;
+            member.setRequestedSeats(requestedSeats);
+            member.setApprovalStatus(ApprovalStatus.PENDING);
+        } else {
+            member = PoolMember.builder()
+                    .pool(pool)
+                    .passengerId(user.getExternalId())
+                    .requestedSeats(requestedSeats)
+                    .approvalStatus(ApprovalStatus.PENDING)
+                    .build();
+        }
+        poolMemberRepository.save(member);
+
+        return new JoinPoolResponse(
+                member.getExternalId(),
+                pool.getExternalId(),
+                member.getRequestedSeats(),
+                member.getApprovalStatus()
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<PoolResponse> getPools(
+            Pageable pageable,
+            PoolType type,
+            PoolStatus status
+    ) {
+
+
+        Page<Pool> pools = poolRepository.findPools(type, status, pageable);
+
+        return pools.map(pool -> {
+
+            PoolDetailsResponse details = poolStrategyFactory
+                    .getStrategy(pool.getType())
+                    .getDetailsResponse(pool);
+
+            return new PoolResponse(
+                    pool.getExternalId(),
+                    pool.getType(),
+                    pool.getOwnerId(),
+                    pool.getHostelHub() != null
+                            ? pool.getHostelHub().getExternalId()
+                            : null,
+                    pool.getCapacity(),
+                    pool.getFilledSeats(),
+                    pool.getCapacity() - pool.getFilledSeats(),
+                    pool.getStatus(),
+                    details,
+                    pool.getCreatedAt(),
+                    pool.getUpdatedAt()
+            );
+        });
+    }
+
+    @Override
+    public List<PoolMemberResponse> getPoolMembers(UUID poolExternalId) {
+
+        Pool pool = poolRepository.findByExternalId(poolExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
+
+        User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+
+        if (!pool.getOwnerId().equals(user.getExternalId())) {
+            throw new ForbiddenOperationException("Only the pool owner can view pool members.");
+        }
+
+        List<PoolMember> members = poolMemberRepository.findByPoolId(pool.getId());
+
+        return members.stream()
+                .map(member -> toPoolMemberResponse(member, poolExternalId))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PoolMemberResponse getMyMembership(UUID poolExternalId) {
+
+        Pool pool = poolRepository.findByExternalId(poolExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
+
+        User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+
+        PoolMember member = poolMemberRepository.findByPoolIdAndPassengerId(pool.getId(), user.getExternalId())
+                .orElseThrow(() -> new ResourceNotFoundException("POOL_MEMBER", poolExternalId));
+
+        return toPoolMemberResponse(member, poolExternalId);
+    }
+
+    private PoolMemberResponse toPoolMemberResponse(PoolMember member, UUID poolExternalId) {
+        return new PoolMemberResponse(
+                member.getExternalId(),
+                poolExternalId,
+                member.getPassengerId(),
+                member.getApprovalStatus(),
+                member.getRequestedSeats()
+        );
+    }
+}

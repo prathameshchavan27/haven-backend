@@ -1,0 +1,104 @@
+package com.haven.haven_backend.identity.filters;
+
+import com.haven.haven_backend.common.ratelimit.RateLimitResult;
+import com.haven.haven_backend.common.ratelimit.RateLimitRule;
+import com.haven.haven_backend.common.ratelimit.RateLimitService;
+import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.identity.service.JwtService;
+import com.haven.haven_backend.identity.service.UserService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+
+@Component
+@RequiredArgsConstructor
+public class JwtAuthFilter extends OncePerRequestFilter {
+
+    private final JwtService jwtService;
+    private final UserService userService;
+    private final RateLimitService rateLimitService;
+
+    @Autowired
+    @Qualifier("handlerExceptionResolver")
+    private HandlerExceptionResolver handlerExceptionResolver;
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+
+        final String requestTokenHeader = request.getHeader("Authorization");
+        if (requestTokenHeader == null || !requestTokenHeader.startsWith("Bearer ")) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        String token = requestTokenHeader.substring("Bearer ".length()).trim();
+        if (token.isEmpty()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        User user = null;
+        try {
+            UUID userId = jwtService.getUserExternalIdFromToken(token);
+
+            if (userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                user = userService.getUserByExternalId(userId);
+                UsernamePasswordAuthenticationToken authenticationToken =
+                        new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+                authenticationToken.setDetails(
+                        new WebAuthenticationDetailsSource().buildDetails(request)
+                );
+                SecurityContextHolder.getContext().setAuthentication(authenticationToken);
+            }
+        } catch (Exception ex) {
+            handlerExceptionResolver.resolveException(request, response, null, ex);
+            return;
+        }
+
+        if (user != null) {
+            String requestPath = request.getServletPath();
+            if(HttpMethod.POST.matches(request.getMethod()) && "/v1/pools".equals(requestPath)) {
+                System.out.println("✅ User " + user.getEmail() + " is authenticated and authorized to create a pool.");
+
+                String key = "pool-create:" + user.getExternalId();
+
+                RateLimitResult result = rateLimitService.checkRateLimit(key, new RateLimitRule(5, Duration.ofMinutes(1))); // 5 requests per 60 seconds
+
+                if(!result.allowed()) {
+                    System.out.println("❌ User " + user.getEmail() + " exceeded the rate limit for creating pools.");
+                    response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+                    response.setHeader(
+                            "X-RateLimit-Limit",
+                            String.valueOf(5)
+                    );
+
+                    response.setHeader(
+                            "X-RateLimit-Remaining",
+                            String.valueOf(result.remainingRequests())
+                    );
+
+                    response.setHeader("Retry-After", "60");
+                    return;
+                }
+            }
+        }
+        filterChain.doFilter(request, response);
+    }
+}

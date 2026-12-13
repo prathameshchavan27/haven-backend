@@ -1,0 +1,140 @@
+package com.haven.haven_backend.identity.controller;
+
+import com.haven.haven_backend.common.exceptions.GlobalExceptionHandler;
+import com.haven.haven_backend.identity.dto.UserDto;
+import com.haven.haven_backend.identity.dto.request.LoginDto;
+import com.haven.haven_backend.identity.dto.request.SignUpDto;
+import com.haven.haven_backend.identity.dto.response.LoginResponseDto;
+import com.haven.haven_backend.identity.service.AuthService;
+import com.haven.haven_backend.identity.service.UserService;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ExtendWith(MockitoExtension.class)
+class AuthControllerTest {
+
+    @Mock private UserService userService;
+    @Mock private AuthService authService;
+
+    @InjectMocks
+    private AuthController controller;
+
+    private MockMvc mvc;
+    private final UUID externalId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    void signUpReturnsCreatedUser() throws Exception {
+        when(userService.signUp(new SignUpDto("a@b.c", "pw", "alice")))
+                .thenReturn(new UserDto(externalId, "a@b.c", "alice"));
+
+        mvc.perform(post("/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@b.c\",\"password\":\"pw\",\"username\":\"alice\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.externalId").value(externalId.toString()))
+                .andExpect(jsonPath("$.email").value("a@b.c"));
+    }
+
+    @Test
+    void duplicateSignUpIs401() throws Exception {
+        when(userService.signUp(any())).thenThrow(new BadCredentialsException("exists"));
+
+        mvc.perform(post("/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@b.c\",\"password\":\"pw\",\"username\":\"alice\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void loginReturnsTokensAndSetsHttpOnlyRefreshCookie() throws Exception {
+        when(authService.login(new LoginDto("a@b.c", "pw")))
+                .thenReturn(new LoginResponseDto(externalId, "access", "refresh"));
+
+        mvc.perform(post("/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@b.c\",\"password\":\"pw\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("access"))
+                .andExpect(cookie().value("refreshToken", "refresh"))
+                .andExpect(cookie().httpOnly("refreshToken", true));
+    }
+
+    @Test
+    void loginWithBadCredentialsIs401() throws Exception {
+        when(authService.login(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+
+        mvc.perform(post("/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@b.c\",\"password\":\"nope\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refreshUsesTokenFromCookie() throws Exception {
+        when(authService.refreshToken("refresh"))
+                .thenReturn(new LoginResponseDto(externalId, "new-access", "refresh"));
+
+        mvc.perform(post("/v1/auth/refresh").cookie(new Cookie("refreshToken", "refresh")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("new-access"));
+    }
+
+    @Test
+    void refreshWithoutRefreshCookieIs401() throws Exception {
+        mvc.perform(post("/v1/auth/refresh").cookie(new Cookie("other", "x")))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void refreshWithNoCookiesAtAllIs401() throws Exception {
+        mvc.perform(post("/v1/auth/refresh"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutClearsRefreshCookie() throws Exception {
+        mvc.perform(post("/v1/auth/logout").cookie(new Cookie("refreshToken", "refresh")))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Logged out successfully"))
+                .andExpect(cookie().maxAge("refreshToken", 0))
+                .andExpect(cookie().path("refreshToken", "/"));
+        verify(authService).logout("refresh");
+    }
+
+    @Test
+    void logoutWithoutCookiesStillSucceeds() throws Exception {
+        mvc.perform(post("/v1/auth/logout"))
+                .andExpect(status().isOk())
+                .andExpect(cookie().maxAge("refreshToken", 0));
+        verifyNoInteractions(authService);
+    }
+}
