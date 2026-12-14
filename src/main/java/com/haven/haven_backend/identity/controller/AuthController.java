@@ -1,15 +1,19 @@
 package com.haven.haven_backend.identity.controller;
 
+import com.haven.haven_backend.identity.dto.AuthTokens;
 import com.haven.haven_backend.identity.dto.request.LoginDto;
 import com.haven.haven_backend.identity.dto.response.LoginResponseDto;
 import com.haven.haven_backend.identity.dto.request.SignUpDto;
 import com.haven.haven_backend.identity.dto.UserDto;
 import com.haven.haven_backend.identity.service.AuthService;
+import com.haven.haven_backend.identity.service.JwtService;
 import com.haven.haven_backend.identity.service.UserService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 
 import org.springframework.security.authentication.AuthenticationServiceException;
@@ -18,13 +22,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.Optional;
 
 
 @RestController
 @RequestMapping("/v1/auth")
 @RequiredArgsConstructor
 public class AuthController {
+
+    private static final String REFRESH_COOKIE = "refreshToken";
 
     private final UserService userService;
     private final AuthService authService;
@@ -40,47 +48,53 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDto> login(@RequestBody LoginDto loginDto, HttpServletRequest request,
                                                   HttpServletResponse response) {
-        LoginResponseDto loginResponseDto = authService.login(loginDto);
-
-        Cookie cookie = new Cookie("refreshToken", loginResponseDto.refreshToken());
-        cookie.setHttpOnly(true);
-        response.addCookie(cookie);
-        return ResponseEntity.ok(loginResponseDto);
+        AuthTokens tokens = authService.login(loginDto);
+        return withRefreshCookie(tokens, request, response);
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<LoginResponseDto> refresh(HttpServletRequest request) {
-        Cookie[] cookies = request.getCookies() != null ? request.getCookies() : new Cookie[0];
-        String refreshToken = Arrays.stream(cookies).
-                filter(cookie -> "refreshToken".equals(cookie.getName()))
-                .findFirst()
-                .map(Cookie::getValue)
+    public ResponseEntity<LoginResponseDto> refresh(HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = readRefreshCookie(request)
                 .orElseThrow(() -> new AuthenticationServiceException("Refresh token not found inside the Cookies"));
 
-        LoginResponseDto loginResponseDto = authService.refreshToken(refreshToken);
-        return ResponseEntity.ok(loginResponseDto);
+        AuthTokens tokens = authService.refreshToken(refreshToken);
+        return withRefreshCookie(tokens, request, response);
     }
 
     @PostMapping("/logout")
     public ResponseEntity<String> logout(HttpServletRequest request, HttpServletResponse response) {
-        // 1. Look for the refresh token cookie and invalidate it in your Database/Redis
-        if (request.getCookies() != null) {
-            Arrays.stream(request.getCookies())
-                    .filter(cookie -> "refreshToken".equals(cookie.getName()))
-                    .findFirst()
-                    .map(Cookie::getValue)
-                    .ifPresent(authService::logout); // Deletes the token record from the DB
-        }
+        // Revoke the refresh token server-side so it can't be used again, even if a copy of the cookie survives.
+        readRefreshCookie(request).ifPresent(authService::logout);
 
-        // 2. Clear the cookie from the browser by sending an expired duplicate
-        Cookie cookie = new Cookie("refreshToken", null);
-        cookie.setHttpOnly(true);
-//        cookie.setSecure(true); // Ensures it's only sent over HTTPS in production
-        cookie.setPath("/");    // Must match the exact path from your login endpoint
-        cookie.setMaxAge(0);    // 💡 Tells the browser to delete this cookie immediately
-
-        response.addCookie(cookie);
+        // Clear the cookie from the browser; attributes must match the ones set on login.
+        response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO, request).toString());
 
         return ResponseEntity.ok("Logged out successfully");
+    }
+
+    private ResponseEntity<LoginResponseDto> withRefreshCookie(AuthTokens tokens, HttpServletRequest request,
+                                                               HttpServletResponse response) {
+        ResponseCookie cookie = refreshCookie(tokens.refreshToken(), JwtService.REFRESH_TOKEN_TTL, request);
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        return ResponseEntity.ok(new LoginResponseDto(tokens.externalId(), tokens.accessToken()));
+    }
+
+    private ResponseCookie refreshCookie(String value, Duration maxAge, HttpServletRequest request) {
+        return ResponseCookie.from(REFRESH_COOKIE, value)
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("Strict")
+                // Only sent to /refresh and /logout, not to every API call.
+                .path(request.getContextPath() + "/v1/auth")
+                .maxAge(maxAge)
+                .build();
+    }
+
+    private Optional<String> readRefreshCookie(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies() != null ? request.getCookies() : new Cookie[0];
+        return Arrays.stream(cookies)
+                .filter(cookie -> REFRESH_COOKIE.equals(cookie.getName()))
+                .findFirst()
+                .map(Cookie::getValue);
     }
 }

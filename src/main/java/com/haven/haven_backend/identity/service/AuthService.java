@@ -1,12 +1,14 @@
 package com.haven.haven_backend.identity.service;
 
+import com.haven.haven_backend.identity.dto.AuthTokens;
 import com.haven.haven_backend.identity.dto.request.LoginDto;
-import com.haven.haven_backend.identity.dto.response.LoginResponseDto;
 import com.haven.haven_backend.identity.entity.User;
 
+import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -21,28 +23,44 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
     private final UserService userService;
+    private final RefreshTokenStore refreshTokenStore;
 
-    public LoginResponseDto login(LoginDto loginDto) {
+    public AuthTokens login(LoginDto loginDto) {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginDto.email(), loginDto.password())
         );
 
         User user = (User) authentication.getPrincipal();
-        String accessToken = jwtService.generateAccessToken(user);
-        String refreshToken = jwtService.generateRefreshToken(user);
-        return new LoginResponseDto(user.getExternalId(), accessToken, refreshToken);
+        return issueTokens(user);
     }
 
-    public LoginResponseDto refreshToken(String refreshToken) {
-       UUID userId = jwtService.getUserExternalIdFromRefreshToken(refreshToken);
-       User user = userService.getUserByExternalId(userId);
-       String accessToken = jwtService.generateAccessToken(user);
-       return new LoginResponseDto(user.getExternalId(), accessToken, refreshToken);
+    /**
+     * Exchanges a refresh token for a new access token and a new refresh token (rotation).
+     * The old refresh token is consumed, so it cannot be used again.
+     */
+    public AuthTokens refreshToken(String refreshToken) {
+        JwtService.RefreshTokenClaims claims = jwtService.parseRefreshToken(refreshToken);
+        if (!refreshTokenStore.consume(claims.tokenId())) {
+            throw new AuthenticationServiceException("Refresh token has been revoked");
+        }
+        User user = userService.getUserByExternalId(claims.userExternalId());
+        return issueTokens(user);
     }
 
     public void logout(String refreshToken) {
-        // 💡 Stateless architecture: No DB record to delete.
-        // The token is invalidated by clearing the cookie from the browser.
-        log.info("Stateless logout request processed successfully.");
+        try {
+            refreshTokenStore.revoke(jwtService.parseRefreshToken(refreshToken).tokenId());
+        } catch (JwtException ex) {
+            // An invalid or expired token can't be used anyway; logout still succeeds.
+            log.debug("Ignoring invalid refresh token on logout: {}", ex.getMessage());
+        }
+    }
+
+    private AuthTokens issueTokens(User user) {
+        String tokenId = UUID.randomUUID().toString();
+        String accessToken = jwtService.generateAccessToken(user);
+        String refreshToken = jwtService.generateRefreshToken(user, tokenId);
+        refreshTokenStore.save(tokenId, user.getExternalId(), JwtService.REFRESH_TOKEN_TTL);
+        return new AuthTokens(user.getExternalId(), accessToken, refreshToken);
     }
 }

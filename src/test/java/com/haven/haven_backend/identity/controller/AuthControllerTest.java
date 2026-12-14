@@ -1,10 +1,10 @@
 package com.haven.haven_backend.identity.controller;
 
 import com.haven.haven_backend.common.exceptions.GlobalExceptionHandler;
+import com.haven.haven_backend.identity.dto.AuthTokens;
 import com.haven.haven_backend.identity.dto.UserDto;
 import com.haven.haven_backend.identity.dto.request.LoginDto;
 import com.haven.haven_backend.identity.dto.request.SignUpDto;
-import com.haven.haven_backend.identity.dto.response.LoginResponseDto;
 import com.haven.haven_backend.identity.service.AuthService;
 import com.haven.haven_backend.identity.service.UserService;
 import jakarta.servlet.http.Cookie;
@@ -19,6 +19,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Duration;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -74,17 +75,22 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginReturnsTokensAndSetsHttpOnlyRefreshCookie() throws Exception {
+    void loginReturnsAccessTokenAndSetsHardenedRefreshCookie() throws Exception {
         when(authService.login(new LoginDto("a@b.c", "pw")))
-                .thenReturn(new LoginResponseDto(externalId, "access", "refresh"));
+                .thenReturn(new AuthTokens(externalId, "access", "refresh"));
 
         mvc.perform(post("/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"a@b.c\",\"password\":\"pw\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").value("access"))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andExpect(cookie().value("refreshToken", "refresh"))
-                .andExpect(cookie().httpOnly("refreshToken", true));
+                .andExpect(cookie().httpOnly("refreshToken", true))
+                .andExpect(cookie().secure("refreshToken", true))
+                .andExpect(cookie().sameSite("refreshToken", "Strict"))
+                .andExpect(cookie().path("refreshToken", "/v1/auth"))
+                .andExpect(cookie().maxAge("refreshToken", (int) Duration.ofDays(30).toSeconds()));
     }
 
     @Test
@@ -98,13 +104,16 @@ class AuthControllerTest {
     }
 
     @Test
-    void refreshUsesTokenFromCookie() throws Exception {
+    void refreshUsesTokenFromCookieAndSetsRotatedCookie() throws Exception {
         when(authService.refreshToken("refresh"))
-                .thenReturn(new LoginResponseDto(externalId, "new-access", "refresh"));
+                .thenReturn(new AuthTokens(externalId, "new-access", "new-refresh"));
 
         mvc.perform(post("/v1/auth/refresh").cookie(new Cookie("refreshToken", "refresh")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accessToken").value("new-access"));
+                .andExpect(jsonPath("$.accessToken").value("new-access"))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(cookie().value("refreshToken", "new-refresh"))
+                .andExpect(cookie().path("refreshToken", "/v1/auth"));
     }
 
     @Test
@@ -126,7 +135,9 @@ class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string("Logged out successfully"))
                 .andExpect(cookie().maxAge("refreshToken", 0))
-                .andExpect(cookie().path("refreshToken", "/"));
+                .andExpect(cookie().secure("refreshToken", true))
+                .andExpect(cookie().sameSite("refreshToken", "Strict"))
+                .andExpect(cookie().path("refreshToken", "/v1/auth"));
         verify(authService).logout("refresh");
     }
 
