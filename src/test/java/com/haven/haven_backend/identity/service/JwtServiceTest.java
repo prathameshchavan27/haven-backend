@@ -55,9 +55,10 @@ class JwtServiceTest {
 
     @Test
     void refreshTokenRoundTripsAndLastsThirtyDays() {
-        String token = jwtService.generateRefreshToken(user);
+        String token = jwtService.generateRefreshToken(user, "token-1");
 
-        assertThat(jwtService.getUserExternalIdFromRefreshToken(token)).isEqualTo(externalId);
+        assertThat(jwtService.parseRefreshToken(token))
+                .isEqualTo(new JwtService.RefreshTokenClaims(externalId, "token-1"));
         var claims = Jwts.parser()
                 .verifyWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
                 .build()
@@ -113,7 +114,7 @@ class JwtServiceTest {
 
     @Test
     void refreshTokenIsRejectedAsAccessToken() {
-        String token = jwtService.generateRefreshToken(user);
+        String token = jwtService.generateRefreshToken(user, "token-1");
 
         assertThatThrownBy(() -> jwtService.getUserExternalIdFromAccessToken(token))
                 .isInstanceOf(JwtException.class);
@@ -123,7 +124,7 @@ class JwtServiceTest {
     void accessTokenIsRejectedAsRefreshToken() {
         String token = jwtService.generateAccessToken(user);
 
-        assertThatThrownBy(() -> jwtService.getUserExternalIdFromRefreshToken(token))
+        assertThatThrownBy(() -> jwtService.parseRefreshToken(token))
                 .isInstanceOf(JwtException.class);
     }
 
@@ -137,7 +138,20 @@ class JwtServiceTest {
 
         assertThatThrownBy(() -> jwtService.getUserExternalIdFromAccessToken(untyped))
                 .isInstanceOf(JwtException.class);
-        assertThatThrownBy(() -> jwtService.getUserExternalIdFromRefreshToken(untyped))
+        assertThatThrownBy(() -> jwtService.parseRefreshToken(untyped))
+                .isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void refreshTokenWithoutIdIsRejected() {
+        String noId = Jwts.builder()
+                .subject(externalId.toString())
+                .claim("type", "refresh")
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        assertThatThrownBy(() -> jwtService.parseRefreshToken(noId))
                 .isInstanceOf(JwtException.class);
     }
 }
