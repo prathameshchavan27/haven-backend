@@ -59,7 +59,7 @@ class SecurityIntegrationTest {
 
     private void tokenIsValid() {
         User user = TestSecurity.user(1L, userId);
-        when(jwtService.getUserExternalIdFromToken("good")).thenReturn(userId);
+        when(jwtService.getUserExternalIdFromAccessToken("good")).thenReturn(userId);
         when(userService.getUserByExternalId(userId)).thenReturn(user);
         when(rateLimitService.checkRateLimit(any(), any())).thenReturn(new RateLimitResult(true, 0));
     }
@@ -118,7 +118,7 @@ class SecurityIntegrationTest {
 
     @Test
     void expiredTokenIs401WithBody() throws Exception {
-        when(jwtService.getUserExternalIdFromToken("old")).thenThrow(new ExpiredJwtException(null, null, "JWT expired"));
+        when(jwtService.getUserExternalIdFromAccessToken("old")).thenThrow(new ExpiredJwtException(null, null, "JWT expired"));
 
         mvc.perform(post("/v1/pools")
                         .header("Authorization", "Bearer old")

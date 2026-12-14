@@ -65,7 +65,7 @@ class AuthServiceTest {
 
     @Test
     void refreshIssuesNewAccessTokenAndKeepsRefreshToken() {
-        when(jwtService.getUserExternalIdFromToken("refresh")).thenReturn(externalId);
+        when(jwtService.getUserExternalIdFromRefreshToken("refresh")).thenReturn(externalId);
         when(userService.getUserByExternalId(externalId)).thenReturn(user);
         when(jwtService.generateAccessToken(user)).thenReturn("new-access");
 
