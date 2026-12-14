@@ -34,7 +34,7 @@ public class AuthService {
     }
 
     public LoginResponseDto refreshToken(String refreshToken) {
-       UUID userId = jwtService.getUserExternalIdFromToken(refreshToken);
+       UUID userId = jwtService.getUserExternalIdFromRefreshToken(refreshToken);
        User user = userService.getUserByExternalId(userId);
        String accessToken = jwtService.generateAccessToken(user);
        return new LoginResponseDto(user.getExternalId(), accessToken, refreshToken);

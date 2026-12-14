@@ -71,7 +71,7 @@ class JwtAuthFilterTest {
 
     private void validToken() {
         request.addHeader("Authorization", "Bearer good-token");
-        when(jwtService.getUserExternalIdFromToken("good-token")).thenReturn(externalId);
+        when(jwtService.getUserExternalIdFromAccessToken("good-token")).thenReturn(externalId);
         when(userService.getUserByExternalId(externalId)).thenReturn(user);
     }
 
@@ -113,7 +113,7 @@ class JwtAuthFilterTest {
     void invalidTokenIsHandedToResolverAndStopsTheChain() throws Exception {
         request.addHeader("Authorization", "Bearer bad-token");
         SignatureException failure = new SignatureException("bad signature");
-        when(jwtService.getUserExternalIdFromToken("bad-token")).thenThrow(failure);
+        when(jwtService.getUserExternalIdFromAccessToken("bad-token")).thenThrow(failure);
 
         filter.doFilter(request, response, chain);
 
@@ -125,7 +125,7 @@ class JwtAuthFilterTest {
     @Test
     void tokenForDeletedUserIsHandedToResolver() throws Exception {
         request.addHeader("Authorization", "Bearer good-token");
-        when(jwtService.getUserExternalIdFromToken("good-token")).thenReturn(externalId);
+        when(jwtService.getUserExternalIdFromAccessToken("good-token")).thenReturn(externalId);
         ResourceNotFoundException failure = new ResourceNotFoundException("USER", externalId);
         when(userService.getUserByExternalId(externalId)).thenThrow(failure);
 
@@ -139,7 +139,7 @@ class JwtAuthFilterTest {
     void alreadyAuthenticatedRequestDoesNotReloadUser() throws Exception {
         TestSecurity.authenticateAs(user);
         request.addHeader("Authorization", "Bearer good-token");
-        when(jwtService.getUserExternalIdFromToken("good-token")).thenReturn(externalId);
+        when(jwtService.getUserExternalIdFromAccessToken("good-token")).thenReturn(externalId);
 
         filter.doFilter(request, response, chain);
 

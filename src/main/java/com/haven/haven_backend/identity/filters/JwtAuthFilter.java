@@ -56,7 +56,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         User user = null;
         try {
-            UUID userId = jwtService.getUserExternalIdFromToken(token);
+            UUID userId = jwtService.getUserExternalIdFromAccessToken(token);
 
             if (userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 user = userService.getUserByExternalId(userId);
