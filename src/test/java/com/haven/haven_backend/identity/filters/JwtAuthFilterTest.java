@@ -162,7 +162,7 @@ class JwtAuthFilterTest {
         request.setMethod("POST");
         validToken();
         when(rateLimitService.checkRateLimit(
-                "pool-create:" + externalId, new RateLimitRule(1, Duration.ofMinutes(1))))
+                "pool-create:" + externalId, new RateLimitRule(5, Duration.ofMinutes(1))))
                 .thenReturn(new RateLimitResult(true, 0));
 
         filter.doFilter(request, response, chain);
@@ -181,7 +181,7 @@ class JwtAuthFilterTest {
 
         verify(chain, never()).doFilter(any(), any());
         assertThat(response.getStatus()).isEqualTo(429);
-        assertThat(response.getHeader("X-RateLimit-Limit")).isEqualTo("1");
+        assertThat(response.getHeader("X-RateLimit-Limit")).isEqualTo("5");
         assertThat(response.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
         assertThat(response.getHeader("Retry-After")).isEqualTo("60");
     }

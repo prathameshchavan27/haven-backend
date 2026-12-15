@@ -216,7 +216,7 @@ class PoolServiceImplTest {
         void newPassengerJoinsAsPending() {
             Pool pool = openPool(4, 1);
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
-            when(poolMemberRepository.existsByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(false);
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.empty());
 
             JoinPoolResponse response = poolService.joinPool(poolExternalId, 2);
 
@@ -262,7 +262,6 @@ class PoolServiceImplTest {
         void rejectsPassengerWhoAlreadyJoined() {
             PoolMember existing = PoolMember.builder().approvalStatus(ApprovalStatus.PENDING).build();
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
-            when(poolMemberRepository.existsByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(true);
             when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(existing));
 
             assertThatThrownBy(() -> poolService.joinPool(poolExternalId, 1))
@@ -278,7 +277,6 @@ class PoolServiceImplTest {
                     .approvalStatus(ApprovalStatus.CANCELLED)
                     .build();
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
-            when(poolMemberRepository.existsByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(true);
             when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(cancelled));
 
             JoinPoolResponse response = poolService.joinPool(poolExternalId, 1);
@@ -286,7 +284,8 @@ class PoolServiceImplTest {
             assertThat(cancelled.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
             assertThat(response.poolMemberExternalId()).isEqualTo(memberExternalId);
             assertThat(response.approvalStatus()).isEqualTo(ApprovalStatus.PENDING);
-            verify(poolMemberRepository, never()).save(any());
+            // The cancelled row is reused rather than inserting a new one, since (pool_id, passenger_id) is unique
+            verify(poolMemberRepository).save(cancelled);
         }
 
         @Test
