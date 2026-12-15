@@ -8,8 +8,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface PoolMemberRepository extends JpaRepository<PoolMember, Long> {
-    boolean existsByPoolIdAndPassengerId(Long poolId, UUID passengerId);
-
     Optional<PoolMember> findByExternalId(UUID poolMemberExternalId);
 
     Optional<PoolMember> findByPoolIdAndPassengerId(Long id, UUID externalId);
