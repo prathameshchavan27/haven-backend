@@ -53,6 +53,28 @@ public class ItineraryServiceImpl implements ItineraryService {
         return u;
     }
 
+    // Anonymous callers are allowed on GET /v1/itineraries/**, so the principal may not be a User.
+    // JwtAuthFilter already loads the User from the DB, so its id can be used without another lookup.
+    private Long currentUserIdOrNull() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof User p) {
+            return p.getId();
+        }
+        return null;
+    }
+
+    private boolean canView(Itinerary itinerary, Long viewerId) {
+        return itinerary.getVisibility() == Visibility.PUBLIC
+                || Objects.equals(itinerary.getCreatorId(), viewerId);
+    }
+
+    // Respond 404 rather than 403 so private itineraries are indistinguishable from missing ones
+    private void assertCanView(Itinerary itinerary) {
+        if (!canView(itinerary, currentUserIdOrNull())) {
+            throw new ResourceNotFoundException("ITINERARY", "Trip not found");
+        }
+    }
+
     @Override
     public ItineraryResponse create(ItineraryRequest request) {
         User u = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
@@ -104,8 +126,10 @@ public class ItineraryServiceImpl implements ItineraryService {
         Itinerary itinerary = itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)
                 .orElseThrow(() -> new ResourceNotFoundException("ITINERARY", "Trip not found"));
 
+        assertCanView(itinerary);
+
         User creator = userRepository.findById(itinerary.getCreatorId())
-                .orElseThrow(() -> new ResourceNotFoundException("USER", "User not found with id: "+itinerary.getCreatorId()));
+                .orElseThrow(() -> new ResourceNotFoundException("USER", "User not found"));
         log.info("{}",itinerary.getSourceItineraryId());
 
         return itineraryMapper.toItineraryDetailsResponse(itinerary,creator.getExternalId(),itinerary.getSourceItineraryId()!=null? true:false);
@@ -242,6 +266,8 @@ public class ItineraryServiceImpl implements ItineraryService {
         Itinerary itinerary = itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)
                 .orElseThrow(() -> new ResourceNotFoundException("ITINERARY", "Trip not found"));
 
+        assertCanView(itinerary);
+
         User u = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         User user = getUser(u.getExternalId());
 
@@ -324,7 +350,9 @@ public class ItineraryServiceImpl implements ItineraryService {
     public List<ItineraryResponse> getItinerariesByState(Integer stateId) {
         State s = stateRepository.findById(stateId).orElseThrow(() -> new ResourceNotFoundException("STATE","No state found"));
         List<Itinerary> itineraries = itineraryRepository.findByState(s).orElseThrow(() -> new ResourceNotFoundException("ITINERARY", "No itinerary found for state "+s.getName()));
+        Long viewerId = currentUserIdOrNull();
         List<ItineraryResponse> itineraryResponses = itineraries.stream()
+                .filter(itinerary -> canView(itinerary, viewerId))
                 .map(itinerary -> {
                      UUID creatorExternalId = userRepository.findById(itinerary.getCreatorId())
                         .map(User::getExternalId)
@@ -337,7 +365,7 @@ public class ItineraryServiceImpl implements ItineraryService {
     @Override
     public List<WaypointResponse> getWaypointsByState(Integer stateId) {
         State s = stateRepository.findById(stateId).orElseThrow(() -> new ResourceNotFoundException("STATE","No state found"));
-        List<Waypoint> waypoints = waypointRepository.findByState(s).orElseThrow(() -> new ResourceNotFoundException("WAYPOINT", "waypoints not found for state "+s.getName()));
+        List<Waypoint> waypoints = waypointRepository.findVisibleByState(s, currentUserIdOrNull()).orElseThrow(() -> new ResourceNotFoundException("WAYPOINT", "waypoints not found for state "+s.getName()));
         List<WaypointResponse> waypointResponses = waypoints.stream()
                 .map(waypoint -> itineraryMapper.toWaypointResponse(waypoint))
                 .collect(Collectors.toList());
