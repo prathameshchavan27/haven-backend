@@ -458,6 +458,42 @@ class ItineraryServiceImplTest {
                     .isInstanceOf(ResourceNotFoundException.class)
                     .extracting("resourceName").isEqualTo("USER");
         }
+
+        @Test
+        void creatorCanViewOwnPrivateItinerary() {
+            TestSecurity.authenticateAs(TestSecurity.user(CREATOR_ID, creatorExternalId));
+            Itinerary itinerary = itinerary();
+            itinerary.setVisibility(Visibility.PRIVATE);
+            when(itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)).thenReturn(Optional.of(itinerary));
+            when(userRepository.findById(CREATOR_ID)).thenReturn(Optional.of(TestSecurity.user(CREATOR_ID, creatorExternalId)));
+
+            service.getItineraryDetails(itineraryExternalId);
+
+            verify(itineraryMapper).toItineraryDetailsResponse(itinerary, creatorExternalId, false);
+        }
+
+        @Test
+        void privateItineraryIsNotFoundForOtherUser() {
+            TestSecurity.authenticateAs(TestSecurity.user(8L, UUID.randomUUID()));
+            Itinerary itinerary = itinerary();
+            itinerary.setVisibility(Visibility.PRIVATE);
+            when(itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)).thenReturn(Optional.of(itinerary));
+
+            assertThatThrownBy(() -> service.getItineraryDetails(itineraryExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("ITINERARY");
+        }
+
+        @Test
+        void privateItineraryIsNotFoundForAnonymousViewer() {
+            Itinerary itinerary = itinerary();
+            itinerary.setVisibility(Visibility.PRIVATE);
+            when(itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)).thenReturn(Optional.of(itinerary));
+
+            assertThatThrownBy(() -> service.getItineraryDetails(itineraryExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .extracting("resourceName").isEqualTo("ITINERARY");
+        }
     }
 
     @Test
@@ -501,6 +537,39 @@ class ItineraryServiceImplTest {
 
         assertThatThrownBy(() -> service.cloneItinerary(itineraryExternalId))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void cloneOfOtherUsersPrivateItineraryIsNotFound() {
+        TestSecurity.authenticateAs(TestSecurity.user(8L, UUID.randomUUID()));
+        Itinerary source = itinerary();
+        source.setVisibility(Visibility.PRIVATE);
+        when(itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)).thenReturn(Optional.of(source));
+
+        assertThatThrownBy(() -> service.cloneItinerary(itineraryExternalId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .extracting("resourceName").isEqualTo("ITINERARY");
+        verify(itineraryRepository, never()).save(any());
+        assertThat(source.getTotalClonesCount()).isZero();
+    }
+
+    @Test
+    void creatorCanCloneOwnPrivateItinerary() {
+        User creator = signInAsCreator();
+        Itinerary source = itinerary();
+        source.setVisibility(Visibility.PRIVATE);
+        when(itineraryRepository.findByExternalIdWithDetails(itineraryExternalId)).thenReturn(Optional.of(source));
+        when(itineraryRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.cloneItinerary(itineraryExternalId);
+
+        ArgumentCaptor<Itinerary> saved = ArgumentCaptor.forClass(Itinerary.class);
+        verify(itineraryRepository, atLeastOnce()).save(saved.capture());
+        Itinerary clone = saved.getAllValues().stream()
+                .filter(i -> i != source).reduce((first, second) -> second).orElseThrow();
+        assertThat(clone.getCreatorId()).isEqualTo(creator.getId());
+        assertThat(clone.getVisibility()).isEqualTo(Visibility.PRIVATE);
+        verify(itineraryMapper).toItineraryDetailsResponse(clone, creator.getExternalId(), true);
     }
 
     @Nested
@@ -560,6 +629,52 @@ class ItineraryServiceImplTest {
             verify(itineraryMapper).toItineraryResponse(itinerary, null);
         }
 
+        private Itinerary privateTripInGoa() {
+            Itinerary privateTrip = itinerary();
+            privateTrip.setId(101L);
+            privateTrip.setVisibility(Visibility.PRIVATE);
+            return privateTrip;
+        }
+
+        @Test
+        void anonymousUserSeesOnlyPublicItinerariesForState() {
+            Itinerary publicTrip = itinerary();
+            Itinerary privateTrip = privateTripInGoa();
+            when(stateRepository.findById(3)).thenReturn(Optional.of(goa));
+            when(itineraryRepository.findByState(goa)).thenReturn(Optional.of(List.of(publicTrip, privateTrip)));
+            when(userRepository.findById(CREATOR_ID)).thenReturn(Optional.of(TestSecurity.user(CREATOR_ID, creatorExternalId)));
+
+            assertThat(service.getItinerariesByState(3)).hasSize(1);
+            verify(itineraryMapper).toItineraryResponse(publicTrip, creatorExternalId);
+            verify(itineraryMapper, never()).toItineraryResponse(eq(privateTrip), any());
+        }
+
+        @Test
+        void otherUserDoesNotSeeSomeoneElsesPrivateItineraryForState() {
+            TestSecurity.authenticateAs(TestSecurity.user(8L, UUID.randomUUID()));
+            Itinerary publicTrip = itinerary();
+            Itinerary privateTrip = privateTripInGoa();
+            when(stateRepository.findById(3)).thenReturn(Optional.of(goa));
+            when(itineraryRepository.findByState(goa)).thenReturn(Optional.of(List.of(publicTrip, privateTrip)));
+            when(userRepository.findById(CREATOR_ID)).thenReturn(Optional.of(TestSecurity.user(CREATOR_ID, creatorExternalId)));
+
+            assertThat(service.getItinerariesByState(3)).hasSize(1);
+            verify(itineraryMapper, never()).toItineraryResponse(eq(privateTrip), any());
+        }
+
+        @Test
+        void creatorAlsoSeesTheirPrivateItinerariesForState() {
+            TestSecurity.authenticateAs(TestSecurity.user(CREATOR_ID, creatorExternalId));
+            Itinerary publicTrip = itinerary();
+            Itinerary privateTrip = privateTripInGoa();
+            when(stateRepository.findById(3)).thenReturn(Optional.of(goa));
+            when(itineraryRepository.findByState(goa)).thenReturn(Optional.of(List.of(publicTrip, privateTrip)));
+            when(userRepository.findById(CREATOR_ID)).thenReturn(Optional.of(TestSecurity.user(CREATOR_ID, creatorExternalId)));
+
+            assertThat(service.getItinerariesByState(3)).hasSize(2);
+            verify(itineraryMapper).toItineraryResponse(privateTrip, creatorExternalId);
+        }
+
         @Test
         void unknownStateIsNotFound() {
             when(stateRepository.findById(99)).thenReturn(Optional.empty());
@@ -581,16 +696,26 @@ class ItineraryServiceImplTest {
             Waypoint waypoint = waypoint(day(itinerary()));
             WaypointResponse mapped = new WaypointResponse(waypointExternalId, "Baga", null, 1, null, null);
             when(stateRepository.findById(3)).thenReturn(Optional.of(goa));
-            when(waypointRepository.findByState(goa)).thenReturn(Optional.of(List.of(waypoint)));
+            when(waypointRepository.findVisibleByState(goa, null)).thenReturn(Optional.of(List.of(waypoint)));
             when(itineraryMapper.toWaypointResponse(waypoint)).thenReturn(mapped);
 
             assertThat(service.getWaypointsByState(3)).containsExactly(mapped);
         }
 
         @Test
+        void waypointsForStateAreScopedToSignedInViewer() {
+            TestSecurity.authenticateAs(TestSecurity.user(8L, UUID.randomUUID()));
+            when(stateRepository.findById(3)).thenReturn(Optional.of(goa));
+            when(waypointRepository.findVisibleByState(goa, 8L)).thenReturn(Optional.of(List.of()));
+
+            assertThat(service.getWaypointsByState(3)).isEmpty();
+            verify(waypointRepository).findVisibleByState(goa, 8L);
+        }
+
+        @Test
         void noWaypointsForStateIsNotFound() {
             when(stateRepository.findById(3)).thenReturn(Optional.of(goa));
-            when(waypointRepository.findByState(goa)).thenReturn(Optional.empty());
+            when(waypointRepository.findVisibleByState(goa, null)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.getWaypointsByState(3)).isInstanceOf(ResourceNotFoundException.class);
         }
