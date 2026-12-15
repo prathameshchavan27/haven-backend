@@ -316,6 +316,18 @@ class PoolingControllersTest {
         }
 
         @Test
+        void patchByNonOwnerIs403() throws Exception {
+            when(service.updateHostel(eq(hostelId), any()))
+                    .thenThrow(new ForbiddenOperationException("Only the hostel owner can update the hostel."));
+
+            mvc.perform(patch("/v1/hostels/{id}", hostelId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"hostelName\":\"New\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        }
+
+        @Test
         void boardBySlug() throws Exception {
             when(service.getHostelByQrSlugKey("zostel-goa-ab12")).thenReturn(hostel);
 

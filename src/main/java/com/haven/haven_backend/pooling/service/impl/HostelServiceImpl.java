@@ -1,6 +1,7 @@
 package com.haven.haven_backend.pooling.service.impl;
 
 import com.haven.haven_backend.common.enums.HostelStatus;
+import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.identity.entity.User;
 import com.haven.haven_backend.pooling.cache.CacheService;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -70,6 +72,12 @@ public class HostelServiceImpl implements HostelService {
     public HostelResponse updateHostel(UUID externalId, HostelPatchRequest request) {
         HostelHub hostel = hostelRepository.findByExternalId(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("HOSTEL", "Hostel with id " + externalId + " not found"));
+
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if(auth == null || !(auth.getPrincipal() instanceof User user)
+                || !Objects.equals(hostel.getOwnerId(), user.getExternalId())) {
+            throw new ForbiddenOperationException("Only the hostel owner can update the hostel.");
+        }
 
         if(request.hostelName() != null) {
             hostel.setHostelName(request.hostelName());

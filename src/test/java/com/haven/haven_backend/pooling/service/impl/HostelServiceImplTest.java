@@ -3,6 +3,7 @@ package com.haven.haven_backend.pooling.service.impl;
 import com.haven.haven_backend.common.enums.HostelStatus;
 import com.haven.haven_backend.common.enums.PoolStatus;
 import com.haven.haven_backend.common.enums.PoolType;
+import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.pooling.cache.CacheService;
 import com.haven.haven_backend.pooling.dto.request.HostelPatchRequest;
@@ -54,6 +55,7 @@ class HostelServiceImplTest {
     private HostelServiceImpl hostelService;
 
     private final UUID hostelExternalId = UUID.randomUUID();
+    private final UUID ownerExternalId = UUID.randomUUID();
     private final HostelResponse mapped =
             new HostelResponse(hostelExternalId, "Zostel", "Goa", "zostel-goa-ab12", "ACTIVE");
 
@@ -70,6 +72,7 @@ class HostelServiceImplTest {
                 .cityLocation("Goa")
                 .qrSlugKey("zostel-goa-ab12")
                 .status(HostelStatus.ACTIVE)
+                .ownerId(ownerExternalId)
                 .build();
     }
 
@@ -113,6 +116,11 @@ class HostelServiceImplTest {
 
     @Nested
     class Update {
+
+        @org.junit.jupiter.api.BeforeEach
+        void signInAsOwner() {
+            TestSecurity.authenticateAs(TestSecurity.user(1L, ownerExternalId));
+        }
 
         @Test
         void updatesOnlyProvidedFieldsAndRegeneratesSlug() {
@@ -163,6 +171,30 @@ class HostelServiceImplTest {
             assertThatThrownBy(() -> hostelService.updateHostel(hostelExternalId, new HostelPatchRequest("x", "y")))
                     .isInstanceOf(ResourceNotFoundException.class);
             verifyNoInteractions(cacheService);
+        }
+
+        @Test
+        void nonOwnerIsForbiddenAndNothingChanges() {
+            TestSecurity.authenticateAs(TestSecurity.user(2L, UUID.randomUUID()));
+            HostelHub hostel = hostel();
+            when(hostelRepository.findByExternalId(hostelExternalId)).thenReturn(Optional.of(hostel));
+
+            assertThatThrownBy(() -> hostelService.updateHostel(hostelExternalId, new HostelPatchRequest("Moustache", "Manali")))
+                    .isInstanceOf(ForbiddenOperationException.class);
+            assertThat(hostel.getHostelName()).isEqualTo("Zostel");
+            assertThat(hostel.getQrSlugKey()).isEqualTo("zostel-goa-ab12");
+            verify(hostelRepository, never()).save(any());
+            verifyNoInteractions(cacheService);
+        }
+
+        @Test
+        void unauthenticatedCallerIsForbidden() {
+            TestSecurity.clear();
+            when(hostelRepository.findByExternalId(hostelExternalId)).thenReturn(Optional.of(hostel()));
+
+            assertThatThrownBy(() -> hostelService.updateHostel(hostelExternalId, new HostelPatchRequest("Moustache", null)))
+                    .isInstanceOf(ForbiddenOperationException.class);
+            verify(hostelRepository, never()).save(any());
         }
     }
 
