@@ -31,6 +31,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
 
+    // 5 pool creations per user per 60 seconds; also drives the 429 response headers
+    private static final RateLimitRule POOL_CREATE_RATE_LIMIT = new RateLimitRule(5, Duration.ofMinutes(1));
+
     private final JwtService jwtService;
     private final UserService userService;
     private final RateLimitService rateLimitService;
@@ -79,14 +82,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
                 String key = "pool-create:" + user.getExternalId();
 
-                RateLimitResult result = rateLimitService.checkRateLimit(key, new RateLimitRule(5, Duration.ofMinutes(1))); // 5 requests per 60 seconds
+                RateLimitResult result = rateLimitService.checkRateLimit(key, POOL_CREATE_RATE_LIMIT);
 
                 if(!result.allowed()) {
                     System.out.println("❌ User " + user.getEmail() + " exceeded the rate limit for creating pools.");
                     response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
                     response.setHeader(
                             "X-RateLimit-Limit",
-                            String.valueOf(5)
+                            String.valueOf(POOL_CREATE_RATE_LIMIT.limit())
                     );
 
                     response.setHeader(
@@ -94,7 +97,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                             String.valueOf(result.remainingRequests())
                     );
 
-                    response.setHeader("Retry-After", "60");
+                    response.setHeader("Retry-After", String.valueOf(POOL_CREATE_RATE_LIMIT.window().toSeconds()));
                     return;
                 }
             }
