@@ -53,15 +53,29 @@ class AuthControllerTest {
 
     @Test
     void signUpReturnsCreatedUser() throws Exception {
-        when(userService.signUp(new SignUpDto("a@b.c", "pw", "alice")))
+        when(userService.signUp(new SignUpDto("a@b.c", "password1", "alice")))
                 .thenReturn(new UserDto(externalId, "a@b.c", "alice"));
 
         mvc.perform(post("/v1/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"a@b.c\",\"password\":\"pw\",\"username\":\"alice\"}"))
+                        .content("{\"email\":\"a@b.c\",\"password\":\"password1\",\"username\":\"alice\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.externalId").value(externalId.toString()))
                 .andExpect(jsonPath("$.email").value("a@b.c"));
+    }
+
+    @Test
+    void invalidSignUpIs400WithEveryFailingField() throws Exception {
+        mvc.perform(post("/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"not-an-email\",\"password\":\"short\",\"username\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors.length()").value(3))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'email')]").exists())
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'password')]").exists())
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'username')]").exists());
+        verifyNoInteractions(userService);
     }
 
     @Test
@@ -70,7 +84,7 @@ class AuthControllerTest {
 
         mvc.perform(post("/v1/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"a@b.c\",\"password\":\"pw\",\"username\":\"alice\"}"))
+                        .content("{\"email\":\"a@b.c\",\"password\":\"password1\",\"username\":\"alice\"}"))
                 .andExpect(status().isUnauthorized());
     }
 

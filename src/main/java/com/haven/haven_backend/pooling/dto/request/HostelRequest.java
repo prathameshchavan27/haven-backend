@@ -1,11 +1,9 @@
 package com.haven.haven_backend.pooling.dto.request;
 
-import com.haven.haven_backend.common.enums.HostelStatus;
-
-import java.util.UUID;
+import jakarta.validation.constraints.NotBlank;
 
 public record HostelRequest(
-        String hostelName,
-        String cityLocation
+        @NotBlank String hostelName,
+        @NotBlank String cityLocation
 ) {
 }

@@ -1,10 +1,12 @@
 package com.haven.haven_backend.identity.dto.request;
 
-import lombok.Data;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public record SignUpDto (
-        String email,
-        String password,
-        String username
+        @NotBlank @Email String email,
+        @NotBlank @Size(min = 8) String password,
+        @NotBlank String username
 ) {
 }

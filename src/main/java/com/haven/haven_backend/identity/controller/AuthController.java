@@ -11,6 +11,7 @@ import com.haven.haven_backend.identity.service.UserService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -40,13 +41,13 @@ public class AuthController {
 
 
     @PostMapping("/signup")
-    public ResponseEntity<UserDto> signUp(@RequestBody SignUpDto signUpDto) {
+    public ResponseEntity<UserDto> signUp(@Valid @RequestBody SignUpDto signUpDto) {
         UserDto userDto = userService.signUp(signUpDto);
         return ResponseEntity.ok(userDto);
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponseDto> login(@RequestBody LoginDto loginDto, HttpServletRequest request,
+    public ResponseEntity<LoginResponseDto> login(@Valid @RequestBody LoginDto loginDto, HttpServletRequest request,
                                                   HttpServletResponse response) {
         AuthTokens tokens = authService.login(loginDto);
         return withRefreshCookie(tokens, request, response);

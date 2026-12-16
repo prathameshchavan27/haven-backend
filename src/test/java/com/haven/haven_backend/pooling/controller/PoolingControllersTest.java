@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -105,6 +107,38 @@ class PoolingControllersTest {
         }
 
         @Test
+        void zeroCapacityIs400WithFieldError() throws Exception {
+            mvc.perform(post("/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"type\":\"TRANSPORT\",\"capacity\":0}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("capacity"));
+            verifyNoInteractions(poolService);
+        }
+
+        @Test
+        void pastDepartureTimeIs400() throws Exception {
+            mvc.perform(post("/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"type\":\"TRANSPORT\",\"capacity\":4,\"departureTime\":\"2020-01-01T10:00:00\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("departureTime"));
+            verifyNoInteractions(poolService);
+        }
+
+        @Test
+        void futureDepartureTimeIsAccepted() throws Exception {
+            when(poolService.createPool(any())).thenReturn(poolResponse());
+
+            mvc.perform(post("/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"type\":\"TRANSPORT\",\"capacity\":4,\"departureTime\":\""
+                                    + LocalDateTime.now().plusDays(1).withNano(0) + "\"}"))
+                    .andExpect(status().isCreated());
+        }
+
+        @Test
         void getReturnsPool() throws Exception {
             when(poolService.getPool(POOL_ID)).thenReturn(poolResponse());
 
@@ -152,6 +186,16 @@ class PoolingControllersTest {
                             .content("{\"requestedSeats\":2}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.approvalStatus").value("PENDING"));
+        }
+
+        @Test
+        void joinWithZeroSeatsIs400() throws Exception {
+            mvc.perform(post("/v1/pools/{id}/join", POOL_ID)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"requestedSeats\":0}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("requestedSeats"));
+            verifyNoInteractions(poolService);
         }
 
         @Test

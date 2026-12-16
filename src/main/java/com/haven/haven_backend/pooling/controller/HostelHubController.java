@@ -5,6 +5,7 @@ import com.haven.haven_backend.pooling.dto.request.HostelRequest;
 import com.haven.haven_backend.pooling.dto.response.HostelResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolResponse;
 import com.haven.haven_backend.pooling.service.HostelService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -20,7 +21,7 @@ public class HostelHubController {
     private final HostelService hostelService;
 
     @PostMapping
-    public ResponseEntity<HostelResponse> createHostel(@RequestBody HostelRequest request) {
+    public ResponseEntity<HostelResponse> createHostel(@Valid @RequestBody HostelRequest request) {
         // Implement the logic to create a hostel
         return ResponseEntity.status(HttpStatus.CREATED).body(hostelService.createHostel(request));
     }
@@ -38,7 +39,7 @@ public class HostelHubController {
     }
 
     @PatchMapping("/{externalId}")
-    public ResponseEntity<HostelResponse> updateHostel(@RequestBody HostelPatchRequest request, @PathVariable UUID externalId) {
+    public ResponseEntity<HostelResponse> updateHostel(@Valid @RequestBody HostelPatchRequest request, @PathVariable UUID externalId) {
         // Implement the logic to update a hostel
         return ResponseEntity.status(HttpStatus.OK).body(hostelService.updateHostel(externalId, request));
     }

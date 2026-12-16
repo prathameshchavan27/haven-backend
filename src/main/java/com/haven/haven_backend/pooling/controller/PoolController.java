@@ -9,6 +9,7 @@ import com.haven.haven_backend.pooling.dto.response.PoolMemberResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolResponse;
 import com.haven.haven_backend.pooling.entity.PoolMember;
 import com.haven.haven_backend.pooling.service.PoolService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -30,7 +31,7 @@ public class PoolController {
     private final PoolService poolService;
 
     @PostMapping
-    public ResponseEntity<PoolResponse> createPool(@RequestBody CreatePoolRequest request) {
+    public ResponseEntity<PoolResponse> createPool(@Valid @RequestBody CreatePoolRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(poolService.createPool(request));
     }
 
@@ -40,7 +41,7 @@ public class PoolController {
     }
 
     @PostMapping("/{poolExternalId}/join")
-    public ResponseEntity<JoinPoolResponse> joinPool(@PathVariable UUID poolExternalId, @RequestBody JoinPoolRequest request) {
+    public ResponseEntity<JoinPoolResponse> joinPool(@PathVariable UUID poolExternalId, @Valid @RequestBody JoinPoolRequest request) {
         return ResponseEntity.status(HttpStatus.OK).body(poolService.joinPool(poolExternalId, request.requestedSeats()));
     }
 
