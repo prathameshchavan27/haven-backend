@@ -24,11 +24,16 @@ public class AuthService {
     private final JwtService jwtService;
     private final UserService userService;
     private final RefreshTokenStore refreshTokenStore;
+    private final AuthRateLimiter authRateLimiter;
 
-    public AuthTokens login(LoginDto loginDto) {
+    public AuthTokens login(LoginDto loginDto, String ipAddress) {
+        authRateLimiter.checkLogin(ipAddress, loginDto.email());
+
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginDto.email(), loginDto.password())
         );
+
+        authRateLimiter.onLoginSuccess(loginDto.email());
 
         User user = (User) authentication.getPrincipal();
         return issueTokens(user);

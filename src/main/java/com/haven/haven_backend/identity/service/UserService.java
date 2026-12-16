@@ -1,6 +1,7 @@
 package com.haven.haven_backend.identity.service;
 
 
+import com.haven.haven_backend.common.exceptions.EmailAlreadyRegisteredException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.identity.dto.request.CompleteProfileRequest;
 import com.haven.haven_backend.identity.dto.request.SignUpDto;
@@ -19,6 +20,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +38,7 @@ public class UserService implements UserDetailsService {
     private final PasswordEncoder passwordEncoder;
     private final StateRepository stateRepository;
     private final IdentityMapper identityMapper;
+    private final AuthRateLimiter authRateLimiter;
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
@@ -53,10 +56,11 @@ public class UserService implements UserDetailsService {
     }
 
 
-    public UserDto signUp(SignUpDto signUpDto) {
+    public UserDto signUp(SignUpDto signUpDto, String ipAddress) {
+        authRateLimiter.checkSignup(ipAddress);
         Optional<User> user = userRepository.findByEmail(signUpDto.email());
         if(user.isPresent()) {
-            throw new BadCredentialsException("User with email already exits "+ signUpDto.email());
+            throw new EmailAlreadyRegisteredException();
         }
 
         User toBeCreatedUser = User.builder()
@@ -66,7 +70,13 @@ public class UserService implements UserDetailsService {
                 .isProfileComplete(false)
                 .build();
 
-        User savedUser = userRepository.save(toBeCreatedUser);
+        User savedUser;
+        try {
+            // Flush so a concurrent signup that slipped past the check above fails here on the unique email constraint.
+            savedUser = userRepository.saveAndFlush(toBeCreatedUser);
+        } catch (DataIntegrityViolationException ex) {
+            throw new EmailAlreadyRegisteredException();
+        }
         return new UserDto(
                 savedUser.getExternalId(),
                 savedUser.getEmail(),

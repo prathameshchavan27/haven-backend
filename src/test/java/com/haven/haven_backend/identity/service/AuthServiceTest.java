@@ -1,5 +1,6 @@
 package com.haven.haven_backend.identity.service;
 
+import com.haven.haven_backend.common.exceptions.RateLimitExceededException;
 import com.haven.haven_backend.identity.dto.AuthTokens;
 import com.haven.haven_backend.identity.dto.request.LoginDto;
 import com.haven.haven_backend.identity.entity.User;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,6 +39,7 @@ class AuthServiceTest {
     @Mock private JwtService jwtService;
     @Mock private UserService userService;
     @Mock private RefreshTokenStore refreshTokenStore;
+    @Mock private AuthRateLimiter authRateLimiter;
 
     @InjectMocks
     private AuthService authService;
@@ -52,7 +55,7 @@ class AuthServiceTest {
         ArgumentCaptor<String> tokenId = ArgumentCaptor.forClass(String.class);
         when(jwtService.generateRefreshToken(eq(user), tokenId.capture())).thenReturn("refresh");
 
-        AuthTokens tokens = authService.login(new LoginDto("a@b.c", "pw"));
+        AuthTokens tokens = authService.login(new LoginDto("a@b.c", "pw"), "10.0.0.1");
 
         assertThat(tokens).isEqualTo(new AuthTokens(externalId, "access", "refresh"));
         verify(refreshTokenStore).save(tokenId.getValue(), externalId, JwtService.REFRESH_TOKEN_TTL);
@@ -60,15 +63,27 @@ class AuthServiceTest {
         verify(authenticationManager).authenticate(attempt.capture());
         assertThat(attempt.getValue().getPrincipal()).isEqualTo("a@b.c");
         assertThat(attempt.getValue().getCredentials()).isEqualTo("pw");
+        verify(authRateLimiter).checkLogin("10.0.0.1", "a@b.c");
+        verify(authRateLimiter).onLoginSuccess("a@b.c");
     }
 
     @Test
     void loginWithBadCredentialsIssuesNoTokens() {
         when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("bad"));
 
-        assertThatThrownBy(() -> authService.login(new LoginDto("a@b.c", "wrong")))
+        assertThatThrownBy(() -> authService.login(new LoginDto("a@b.c", "wrong"), "10.0.0.1"))
                 .isInstanceOf(BadCredentialsException.class);
         verifyNoInteractions(jwtService, refreshTokenStore);
+        verify(authRateLimiter, never()).onLoginSuccess(anyString());
+    }
+
+    @Test
+    void rateLimitedLoginNeverChecksThePassword() {
+        doThrow(new RateLimitExceededException(60)).when(authRateLimiter).checkLogin("10.0.0.1", "a@b.c");
+
+        assertThatThrownBy(() -> authService.login(new LoginDto("a@b.c", "pw"), "10.0.0.1"))
+                .isInstanceOf(RateLimitExceededException.class);
+        verifyNoInteractions(authenticationManager, jwtService, refreshTokenStore);
     }
 
     @Test

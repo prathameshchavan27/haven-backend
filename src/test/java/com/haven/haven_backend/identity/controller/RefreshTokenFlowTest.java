@@ -2,6 +2,7 @@ package com.haven.haven_backend.identity.controller;
 
 import com.haven.haven_backend.common.exceptions.GlobalExceptionHandler;
 import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.identity.service.AuthRateLimiter;
 import com.haven.haven_backend.identity.service.AuthService;
 import com.haven.haven_backend.identity.service.JwtService;
 import com.haven.haven_backend.identity.service.RefreshTokenStore;
@@ -48,7 +49,8 @@ class RefreshTokenFlowTest {
         UserService userService = mock(UserService.class);
         when(userService.getUserByExternalId(user.getExternalId())).thenReturn(user);
 
-        AuthService authService = new AuthService(authenticationManager, jwtService, userService, new InMemoryRefreshTokenStore());
+        AuthService authService = new AuthService(authenticationManager, jwtService, userService, new InMemoryRefreshTokenStore(),
+                mock(AuthRateLimiter.class));
         mvc = MockMvcBuilders.standaloneSetup(new AuthController(userService, authService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
