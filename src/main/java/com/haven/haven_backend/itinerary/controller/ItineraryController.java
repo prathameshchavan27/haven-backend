@@ -6,6 +6,7 @@ import com.haven.haven_backend.itinerary.dto.response.ItineraryDetailsResponse;
 import com.haven.haven_backend.itinerary.dto.response.ItineraryResponse;
 import com.haven.haven_backend.itinerary.dto.response.WaypointResponse;
 import com.haven.haven_backend.itinerary.service.ItineraryService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,7 +26,7 @@ public class ItineraryController {
     private final UUID userId = UUID.fromString("dfd27afe-c582-4dcc-8fe8-933ab35ca928");
 
     @PostMapping
-    public ResponseEntity<ItineraryResponse> create(@RequestBody ItineraryRequest request){
+    public ResponseEntity<ItineraryResponse> create(@Valid @RequestBody ItineraryRequest request){
         return ResponseEntity.status(HttpStatus.CREATED).body(itineraryService.create(request));
     }
 
@@ -40,7 +41,7 @@ public class ItineraryController {
     }
 
     @PatchMapping("/{itineraryExternalId}")
-    public ResponseEntity<ItineraryResponse> update(@PathVariable UUID itineraryExternalId,@RequestBody ItineraryRequest request){
+    public ResponseEntity<ItineraryResponse> update(@PathVariable UUID itineraryExternalId,@Valid @RequestBody ItineraryRequest request){
         return ResponseEntity.status(HttpStatus.OK).body(itineraryService.update(itineraryExternalId,request));
     }
 
@@ -60,12 +61,12 @@ public class ItineraryController {
     }
 
     @PostMapping("/days/{itineraryDayExternalId}/waypoints")
-    public ResponseEntity<String> addWaypoint(@PathVariable UUID itineraryDayExternalId, @RequestBody WaypointRequest request){
+    public ResponseEntity<String> addWaypoint(@PathVariable UUID itineraryDayExternalId, @Valid @RequestBody WaypointRequest request){
         return ResponseEntity.status(HttpStatus.CREATED).body(itineraryService.addWaypoint(itineraryDayExternalId, request));
     }
 
     @PatchMapping("/days/waypoints/{waypointExternalId}")
-    public ResponseEntity<String> updateWaypoint(@PathVariable UUID waypointExternalId, @RequestBody WaypointRequest request) {
+    public ResponseEntity<String> updateWaypoint(@PathVariable UUID waypointExternalId, @Valid @RequestBody WaypointRequest request) {
         return ResponseEntity.status(HttpStatus.OK).body(itineraryService.updateWaypoint(waypointExternalId, request));
     }
 

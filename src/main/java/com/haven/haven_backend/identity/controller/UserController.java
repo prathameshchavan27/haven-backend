@@ -3,6 +3,7 @@ package com.haven.haven_backend.identity.controller;
 import com.haven.haven_backend.identity.dto.request.CompleteProfileRequest;
 import com.haven.haven_backend.identity.dto.response.UserProfileResponse;
 import com.haven.haven_backend.identity.service.UserService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -14,7 +15,7 @@ public class UserController {
     private final UserService userService;
 
     @PutMapping("/complete-profile")
-    public ResponseEntity<UserProfileResponse> updateUser(@RequestBody CompleteProfileRequest request) {
+    public ResponseEntity<UserProfileResponse> updateUser(@Valid @RequestBody CompleteProfileRequest request) {
         // Implement logic to update user
         UserProfileResponse profile = userService.completeProfile(request);
 
