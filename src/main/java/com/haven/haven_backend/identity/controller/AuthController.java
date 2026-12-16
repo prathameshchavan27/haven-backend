@@ -39,17 +39,16 @@ public class AuthController {
     private final AuthService authService;
 
 
-
     @PostMapping("/signup")
-    public ResponseEntity<UserDto> signUp(@Valid @RequestBody SignUpDto signUpDto) {
-        UserDto userDto = userService.signUp(signUpDto);
+    public ResponseEntity<UserDto> signUp(@Valid @RequestBody SignUpDto signUpDto, HttpServletRequest request) {
+        UserDto userDto = userService.signUp(signUpDto, request.getRemoteAddr());
         return ResponseEntity.ok(userDto);
     }
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDto> login(@Valid @RequestBody LoginDto loginDto, HttpServletRequest request,
                                                   HttpServletResponse response) {
-        AuthTokens tokens = authService.login(loginDto);
+        AuthTokens tokens = authService.login(loginDto, request.getRemoteAddr());
         return withRefreshCookie(tokens, request, response);
     }
 

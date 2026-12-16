@@ -51,4 +51,10 @@ public class RedisRateLimitService implements RateLimitService {
                 remaining
         );
     }
+
+    @Override
+    public void reset(String key) {
+        String redisKey = "haven:rate-limit:" + key;
+        redisTemplate.delete(redisKey);
+    }
 }

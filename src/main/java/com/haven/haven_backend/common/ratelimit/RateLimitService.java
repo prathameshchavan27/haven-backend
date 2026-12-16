@@ -6,4 +6,6 @@ public interface RateLimitService {
             String key,
             RateLimitRule rule
     );
+
+    void reset(String key);
 }

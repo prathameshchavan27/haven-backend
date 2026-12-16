@@ -1,6 +1,8 @@
 package com.haven.haven_backend.identity.service;
 
 import com.haven.haven_backend.common.enums.TravelTags;
+import com.haven.haven_backend.common.exceptions.EmailAlreadyRegisteredException;
+import com.haven.haven_backend.common.exceptions.RateLimitExceededException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.identity.dto.UserDto;
 import com.haven.haven_backend.identity.dto.request.CompleteProfileRequest;
@@ -22,6 +24,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -33,8 +36,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -45,6 +50,7 @@ class UserServiceTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private StateRepository stateRepository;
     @Mock private IdentityMapper identityMapper;
+    @Mock private AuthRateLimiter authRateLimiter;
 
     @InjectMocks
     private UserService userService;
@@ -109,28 +115,49 @@ class UserServiceTest {
         void createsUserWithHashedPasswordAndIncompleteProfile() {
             when(userRepository.findByEmail("new@b.c")).thenReturn(Optional.empty());
             when(passwordEncoder.encode("secret")).thenReturn("hashed");
-            when(userRepository.save(any())).thenAnswer(inv -> {
+            when(userRepository.saveAndFlush(any())).thenAnswer(inv -> {
                 User saved = inv.getArgument(0);
                 saved.setExternalId(externalId);
                 return saved;
             });
 
-            UserDto dto = userService.signUp(new SignUpDto("new@b.c", "secret", "newbie"));
+            UserDto dto = userService.signUp(new SignUpDto("new@b.c", "secret", "newbie"), "10.0.0.1");
 
+            verify(authRateLimiter).checkSignup("10.0.0.1");
             ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
-            verify(userRepository).save(saved.capture());
+            verify(userRepository).saveAndFlush(saved.capture());
             assertThat(saved.getValue().getPasswordHash()).isEqualTo("hashed");
             assertThat(saved.getValue().getIsProfileComplete()).isFalse();
             assertThat(dto).isEqualTo(new UserDto(externalId, "new@b.c", "newbie"));
         }
 
         @Test
-        void rejectsDuplicateEmail() {
+        void rejectsDuplicateEmailWithGenericMessage() {
             when(userRepository.findByEmail("a@b.c")).thenReturn(Optional.of(user));
 
-            assertThatThrownBy(() -> userService.signUp(new SignUpDto("a@b.c", "pw", "dup")))
-                    .isInstanceOf(BadCredentialsException.class);
-            verify(userRepository, never()).save(any());
+            assertThatThrownBy(() -> userService.signUp(new SignUpDto("a@b.c", "password1", "dup"), "10.0.0.1"))
+                    .isInstanceOf(EmailAlreadyRegisteredException.class)
+                    .message().doesNotContain("a@b.c");
+            verify(userRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void concurrentDuplicateCaughtByUniqueConstraintIsSameConflict() {
+            when(userRepository.findByEmail("a@b.c")).thenReturn(Optional.empty());
+            when(passwordEncoder.encode("password1")).thenReturn("hashed");
+            when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("uk_users_email"));
+
+            assertThatThrownBy(() -> userService.signUp(new SignUpDto("a@b.c", "password1", "dup"), "10.0.0.1"))
+                    .isInstanceOf(EmailAlreadyRegisteredException.class);
+        }
+
+        @Test
+        void rateLimitedSignUpNeverTouchesTheDatabase() {
+            doThrow(new RateLimitExceededException(60)).when(authRateLimiter).checkSignup("10.0.0.1");
+
+            assertThatThrownBy(() -> userService.signUp(new SignUpDto("a@b.c", "password1", "x"), "10.0.0.1"))
+                    .isInstanceOf(RateLimitExceededException.class);
+            verifyNoInteractions(userRepository, passwordEncoder);
         }
     }
 

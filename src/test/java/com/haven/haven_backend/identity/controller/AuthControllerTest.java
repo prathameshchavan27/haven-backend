@@ -1,6 +1,8 @@
 package com.haven.haven_backend.identity.controller;
 
+import com.haven.haven_backend.common.exceptions.EmailAlreadyRegisteredException;
 import com.haven.haven_backend.common.exceptions.GlobalExceptionHandler;
+import com.haven.haven_backend.common.exceptions.RateLimitExceededException;
 import com.haven.haven_backend.identity.dto.AuthTokens;
 import com.haven.haven_backend.identity.dto.UserDto;
 import com.haven.haven_backend.identity.dto.request.LoginDto;
@@ -22,6 +24,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.Duration;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -29,6 +33,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -53,7 +58,7 @@ class AuthControllerTest {
 
     @Test
     void signUpReturnsCreatedUser() throws Exception {
-        when(userService.signUp(new SignUpDto("a@b.c", "password1", "alice")))
+        when(userService.signUp(new SignUpDto("a@b.c", "password1", "alice"), "127.0.0.1"))
                 .thenReturn(new UserDto(externalId, "a@b.c", "alice"));
 
         mvc.perform(post("/v1/auth/signup")
@@ -79,18 +84,32 @@ class AuthControllerTest {
     }
 
     @Test
-    void duplicateSignUpIs401() throws Exception {
-        when(userService.signUp(any())).thenThrow(new BadCredentialsException("exists"));
+    void duplicateSignUpIs409WithoutEchoingTheEmail() throws Exception {
+        when(userService.signUp(any(), any())).thenThrow(new EmailAlreadyRegisteredException());
 
         mvc.perform(post("/v1/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"a@b.c\",\"password\":\"password1\",\"username\":\"alice\"}"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("SIGNUP_CONFLICT"))
+                .andExpect(content().string(not(containsString("a@b.c"))));
+    }
+
+    @Test
+    void signUpOverRateLimitIs429WithRetryAfter() throws Exception {
+        when(userService.signUp(any(), any())).thenThrow(new RateLimitExceededException(60));
+
+        mvc.perform(post("/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@b.c\",\"password\":\"password1\",\"username\":\"alice\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "60"))
+                .andExpect(jsonPath("$.errorCode").value("TOO_MANY_REQUESTS"));
     }
 
     @Test
     void loginReturnsAccessTokenAndSetsHardenedRefreshCookie() throws Exception {
-        when(authService.login(new LoginDto("a@b.c", "pw")))
+        when(authService.login(new LoginDto("a@b.c", "pw"), "127.0.0.1"))
                 .thenReturn(new AuthTokens(externalId, "access", "refresh"));
 
         mvc.perform(post("/v1/auth/login")
@@ -109,12 +128,24 @@ class AuthControllerTest {
 
     @Test
     void loginWithBadCredentialsIs401() throws Exception {
-        when(authService.login(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+        when(authService.login(any(), any())).thenThrow(new BadCredentialsException("Bad credentials"));
 
         mvc.perform(post("/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"a@b.c\",\"password\":\"nope\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void loginOverRateLimitIs429WithRetryAfter() throws Exception {
+        when(authService.login(any(), any())).thenThrow(new RateLimitExceededException(60));
+
+        mvc.perform(post("/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@b.c\",\"password\":\"nope\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "60"))
+                .andExpect(cookie().doesNotExist("refreshToken"));
     }
 
     @Test
