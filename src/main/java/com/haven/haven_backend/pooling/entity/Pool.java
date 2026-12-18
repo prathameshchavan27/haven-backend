@@ -6,7 +6,6 @@ import com.haven.haven_backend.common.enums.PoolType;
 import jakarta.persistence.*;
 import lombok.*;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 @Entity
 @Table(name = "pools")
@@ -57,10 +56,6 @@ public class Pool extends BaseEntity {
 
         if (this.filledSeats == null) {
             this.filledSeats = 1;
-        }
-
-        if (this.getCreatedAt() == null) {
-            this.setCreatedAt(LocalDateTime.now());
         }
     }
 }
