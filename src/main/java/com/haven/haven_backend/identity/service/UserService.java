@@ -102,6 +102,7 @@ public class UserService implements UserDetailsService {
         }
 
         user.setHometown(request.hometown());
+        user.setGender(request.gender());
         user.getTravelTags().clear();
         user.getTravelTags().addAll(request.travelTags());
         user.setIsProfileComplete(true);
@@ -112,6 +113,7 @@ public class UserService implements UserDetailsService {
         return new UserProfileResponse(
                 user.getExternalId(),
                 user.getUsername(),
+                user.getGender(),
                 user.getHometown(),
                 user.getState() != null ? user.getState().getName() : null,
                 user.getState() != null && user.getState().getCountry() != null ? user.getState().getCountry().getName() : null,

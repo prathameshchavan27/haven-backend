@@ -1,5 +1,6 @@
 package com.haven.haven_backend.identity.service;
 
+import com.haven.haven_backend.common.enums.Gender;
 import com.haven.haven_backend.common.enums.TravelTags;
 import com.haven.haven_backend.common.exceptions.EmailAlreadyRegisteredException;
 import com.haven.haven_backend.common.exceptions.RateLimitExceededException;
@@ -175,11 +176,13 @@ class UserServiceTest {
             when(stateRepository.findById(7)).thenReturn(Optional.of(goa));
 
             UserProfileResponse response = userService.completeProfile(new CompleteProfileRequest(
-                    "Panaji", 7, List.of(TravelTags.TREKKER, TravelTags.BACKPACKER)));
+                    "Panaji", 7, List.of(TravelTags.TREKKER, TravelTags.BACKPACKER), Gender.FEMALE));
 
             verify(userRepository).save(stored);
             assertThat(stored.getIsProfileComplete()).isTrue();
             assertThat(stored.getTravelTags()).containsExactly(TravelTags.TREKKER, TravelTags.BACKPACKER);
+            assertThat(stored.getGender()).isEqualTo(Gender.FEMALE);
+            assertThat(response.gender()).isEqualTo(Gender.FEMALE);
             assertThat(response.hometown()).isEqualTo("Panaji");
             assertThat(response.stateName()).isEqualTo("Goa");
             assertThat(response.countryName()).isEqualTo("India");
@@ -194,8 +197,9 @@ class UserServiceTest {
             when(userRepository.findByExternalId(externalId)).thenReturn(Optional.of(stored));
 
             UserProfileResponse response = userService.completeProfile(
-                    new CompleteProfileRequest("Pune", null, List.of()));
+                    new CompleteProfileRequest("Pune", null, List.of(), null));
 
+            assertThat(response.gender()).isNull();
             assertThat(response.stateName()).isNull();
             assertThat(response.countryName()).isNull();
             assertThat(response.countryIso()).isNull();
@@ -207,7 +211,7 @@ class UserServiceTest {
             when(userRepository.findByExternalId(externalId)).thenReturn(Optional.of(TestSecurity.user(1L, externalId)));
             when(stateRepository.findById(99)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> userService.completeProfile(new CompleteProfileRequest("x", 99, List.of())))
+            assertThatThrownBy(() -> userService.completeProfile(new CompleteProfileRequest("x", 99, List.of(), null)))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .extracting("resourceName").isEqualTo("LOCATION");
             verify(userRepository, never()).save(any());
@@ -217,7 +221,7 @@ class UserServiceTest {
     @Test
     void getUserProfileMapsCurrentUsersProfile() {
         TestSecurity.authenticateAs(user);
-        UserProfileResponse mapped = new UserProfileResponse(externalId, "u", null, null, null, null, false, List.of());
+        UserProfileResponse mapped = new UserProfileResponse(externalId, "u", null, null, null, null, null, false, List.of());
         when(userRepository.findProfileByExternalId(externalId)).thenReturn(Optional.of(user));
         when(identityMapper.toUserProfileResponse(user)).thenReturn(mapped);
 

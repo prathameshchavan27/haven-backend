@@ -1,6 +1,7 @@
 package com.haven.haven_backend.identity.entity;
 
 import com.haven.haven_backend.common.entity.BaseEntity;
+import com.haven.haven_backend.common.enums.Gender;
 import com.haven.haven_backend.common.enums.TravelTags;
 import com.haven.haven_backend.masterdata.entity.State;
 import jakarta.persistence.*;
@@ -42,6 +43,11 @@ public class User extends BaseEntity implements UserDetails {
 
     @Column(name = "hometown", length = 100)
     private String hometown;
+
+    // Optional; null for users who haven't set it
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gender", length = 20)
+    private Gender gender;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "state_id", foreignKey = @ForeignKey(name = "fk_user_state"))
