@@ -8,6 +8,7 @@ public record PoolMemberResponse(
     UUID externalId,
     UUID poolExternalId,
     UUID passengerId,
+    String username,
     ApprovalStatus approvalStatus,
     Integer requestedSeats
 ) {

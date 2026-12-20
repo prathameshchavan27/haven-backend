@@ -249,29 +249,20 @@ class PoolingControllersTest {
         void membersUsesPoolIdFromPath() throws Exception {
             UUID memberId = UUID.randomUUID();
             when(poolService.getPoolMembers(POOL_ID)).thenReturn(List.of(
-                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), ApprovalStatus.PENDING, 1)));
+                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), "meera", ApprovalStatus.PENDING, 1)));
 
             mvc.perform(get("/v1/pools/{id}/members", POOL_ID))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[0].externalId").value(memberId.toString()))
+                    .andExpect(jsonPath("$[0].username").value("meera"))
                     .andExpect(jsonPath("$[0].approvalStatus").value("PENDING"));
-        }
-
-        @Test
-        void membersForNonOwnerIs403() throws Exception {
-            when(poolService.getPoolMembers(POOL_ID))
-                    .thenThrow(new ForbiddenOperationException("Only the pool owner can view pool members."));
-
-            mvc.perform(get("/v1/pools/{id}/members", POOL_ID))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
         }
 
         @Test
         void myMembershipReturnsMemberIdNeededForCancel() throws Exception {
             UUID memberId = UUID.randomUUID();
             when(poolService.getMyMembership(POOL_ID)).thenReturn(
-                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), ApprovalStatus.CONFIRMED, 2));
+                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), "meera", ApprovalStatus.CONFIRMED, 2));
 
             mvc.perform(get("/v1/pools/{id}/members/me", POOL_ID))
                     .andExpect(status().isOk())

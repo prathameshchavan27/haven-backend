@@ -7,6 +7,7 @@ import com.haven.haven_backend.common.enums.ApprovalStatus;
 import com.haven.haven_backend.common.enums.PoolStatus;
 import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.identity.repository.UserRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
@@ -35,7 +36,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -46,6 +50,7 @@ public class PoolServiceImpl implements PoolService {
     private final PoolRepository poolRepository;
     private final HostelRepository hostelRepository;
     private final PoolMemberRepository poolMemberRepository;
+    private final UserRepository userRepository;
     private final PoolStateMachine poolStateMachine;
     private final PoolMapper poolMapper;
     @Override
@@ -290,16 +295,23 @@ public class PoolServiceImpl implements PoolService {
         Pool pool = poolRepository.findByExternalId(poolExternalId)
                 .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
 
-        User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        // Anyone can see who is travelling; only the owner also sees pending, rejected and cancelled requests.
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isOwner = auth != null && auth.getPrincipal() instanceof User user
+                && user.getExternalId().equals(pool.getOwnerId());
 
-        if (!pool.getOwnerId().equals(user.getExternalId())) {
-            throw new ForbiddenOperationException("Only the pool owner can view pool members.");
-        }
+        List<PoolMember> members = poolMemberRepository.findByPoolId(pool.getId()).stream()
+                .filter(member -> isOwner || member.getApprovalStatus() == ApprovalStatus.CONFIRMED)
+                .toList();
 
-        List<PoolMember> members = poolMemberRepository.findByPoolId(pool.getId());
+        // One query for all passengers instead of one per member
+        Map<UUID, String> usernames = userRepository
+                .findAllByExternalIdIn(members.stream().map(PoolMember::getPassengerId).distinct().toList())
+                .stream()
+                .collect(Collectors.toMap(User::getExternalId, User::getUsername));
 
         return members.stream()
-                .map(member -> toPoolMemberResponse(member, poolExternalId))
+                .map(member -> toPoolMemberResponse(member, poolExternalId, usernames.get(member.getPassengerId())))
                 .toList();
     }
 
@@ -315,14 +327,15 @@ public class PoolServiceImpl implements PoolService {
         PoolMember member = poolMemberRepository.findByPoolIdAndPassengerId(pool.getId(), user.getExternalId())
                 .orElseThrow(() -> new ResourceNotFoundException("POOL_MEMBER", poolExternalId));
 
-        return toPoolMemberResponse(member, poolExternalId);
+        return toPoolMemberResponse(member, poolExternalId, user.getUsername());
     }
 
-    private PoolMemberResponse toPoolMemberResponse(PoolMember member, UUID poolExternalId) {
+    private PoolMemberResponse toPoolMemberResponse(PoolMember member, UUID poolExternalId, String username) {
         return new PoolMemberResponse(
                 member.getExternalId(),
                 poolExternalId,
                 member.getPassengerId(),
+                username,
                 member.getApprovalStatus(),
                 member.getRequestedSeats()
         );

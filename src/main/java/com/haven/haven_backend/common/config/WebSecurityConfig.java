@@ -45,7 +45,7 @@ public class WebSecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/v1/itineraries/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/masterdata/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/hostels/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/v1/pools/*/members/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/v1/pools/*/members/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/v1/pools/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/pool-members/**").permitAll()
                         .requestMatchers(
