@@ -6,4 +6,6 @@ public interface PoolMemberService {
     String approvePoolMember(UUID poolMemberExternalId);
 
     String cancelPoolMember(UUID poolMemberExternalId);
+
+    String rejectPoolMember(UUID poolMemberExternalId);
 }

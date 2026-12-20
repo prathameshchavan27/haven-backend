@@ -27,4 +27,9 @@ public class PoolMemberController {
         // Implement the cancel logic here
         return ResponseEntity.status(HttpStatus.OK).body(poolMemberService.cancelPoolMember(poolMemberExternalId));
     }
+
+    @PatchMapping("/{poolMemberExternalId}/reject")
+    public ResponseEntity<String> rejectRequest(@PathVariable UUID poolMemberExternalId) {
+        return ResponseEntity.status(HttpStatus.OK).body(poolMemberService.rejectPoolMember(poolMemberExternalId));
+    }
 }

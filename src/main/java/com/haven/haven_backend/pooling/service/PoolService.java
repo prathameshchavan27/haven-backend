@@ -21,6 +21,12 @@ public interface PoolService {
 
     JoinPoolResponse joinPool(UUID poolExternalId, Integer requestedSeats);
 
+    String lock(UUID poolExternalId);
+
+    String depart(UUID poolExternalId);
+
+    String cancel(UUID poolExternalId);
+
     Page<PoolResponse> getPools(
             Pageable pageable,
             PoolType type,

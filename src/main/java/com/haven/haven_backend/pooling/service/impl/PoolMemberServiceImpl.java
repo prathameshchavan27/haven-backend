@@ -33,7 +33,6 @@ public class PoolMemberServiceImpl implements PoolMemberService {
     @Override
     @Transactional
     public String approvePoolMember(UUID poolMemberExternalId) {
-
         PoolMember poolMember = poolMemberRepository
                 .findByExternalId(poolMemberExternalId)
                 .orElseThrow(() ->
@@ -73,7 +72,6 @@ public class PoolMemberServiceImpl implements PoolMemberService {
         }
 
         poolMember.setApprovalStatus(ApprovalStatus.CONFIRMED);
-
 
         pool.setFilledSeats(
                 pool.getFilledSeats() + requestedSeats
@@ -149,5 +147,36 @@ public class PoolMemberServiceImpl implements PoolMemberService {
                 pool.getFilledSeats(), pool.getCapacity(), pool.getStatus());
         poolMember.setApprovalStatus(ApprovalStatus.CANCELLED);
         return  "Pool member cancelled successfully";
+    }
+
+    @Override
+    public String rejectPoolMember(UUID poolMemberExternalId) {
+        PoolMember poolMember = poolMemberRepository
+                .findByExternalId(poolMemberExternalId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("POOL_MEMBER", poolMemberExternalId));
+        Pool pool = poolMember.getPool();
+
+        var auth  = SecurityContextHolder.getContext().getAuthentication();
+        if(auth == null || !(auth.getPrincipal() instanceof User u) || !u.getExternalId().equals(pool.getOwnerId())) {
+            throw new ForbiddenOperationException(
+                    "Only the pool owner can reject pool members."
+            );
+        }
+        // LOCKED is allowed too: rejecting frees no seats, and pending requests on a locked pool can't be approved
+        if(pool.getStatus() != PoolStatus.OPEN && pool.getStatus() != PoolStatus.LOCKED) {
+            throw new IllegalStateException(
+                    "Cannot reject pool member. Pool is no longer active."
+            );
+        }
+        if(poolMember.getApprovalStatus() != ApprovalStatus.PENDING) {
+            throw new IllegalStateException(
+                    "Pool member is already processed."
+            );
+        }
+        poolMember.setApprovalStatus(ApprovalStatus.REJECTED);
+        log.info("Pool member rejected: memberId={}, poolId={}",
+                poolMember.getExternalId(), pool.getExternalId());
+        return "Pool member rejected successfully";
     }
 }
