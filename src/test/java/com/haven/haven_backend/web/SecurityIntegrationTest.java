@@ -23,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -74,10 +75,11 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void memberListRequiresLogin() throws Exception {
+    void memberListIsPublic() throws Exception {
+        when(poolService.getPoolMembers(poolId)).thenReturn(List.of());
+
         mvc.perform(get("/v1/pools/{id}/members", poolId))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(poolService);
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -91,7 +93,7 @@ class SecurityIntegrationTest {
     void myMembershipWorksWithValidToken() throws Exception {
         tokenIsValid();
         when(poolService.getMyMembership(poolId)).thenReturn(new PoolMemberResponse(
-                UUID.randomUUID(), poolId, userId, ApprovalStatus.PENDING, 1));
+                UUID.randomUUID(), poolId, userId, "user1", ApprovalStatus.PENDING, 1));
 
         mvc.perform(get("/v1/pools/{id}/members/me", poolId).header("Authorization", "Bearer good"))
                 .andExpect(status().isOk())

@@ -8,6 +8,7 @@ import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
 import com.haven.haven_backend.common.exceptions.InvalidStateTransitionException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.identity.entity.User;
+import com.haven.haven_backend.identity.repository.UserRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
@@ -46,6 +47,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,6 +60,7 @@ class PoolServiceImplTest {
     @Mock private PoolRepository poolRepository;
     @Mock private HostelRepository hostelRepository;
     @Mock private PoolMemberRepository poolMemberRepository;
+    @Mock private UserRepository userRepository;
     @Mock private PoolMapper poolMapper;
     @Mock private PoolStrategy strategy;
     @Spy private PoolStateMachine poolStateMachine = new PoolStateMachine();
@@ -398,23 +401,60 @@ class PoolServiceImplTest {
             PoolMember cancelled = member(UUID.randomUUID(), ApprovalStatus.CANCELLED);
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
             when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(pending, cancelled));
+            when(userRepository.findAllByExternalIdIn(List.of(pending.getPassengerId(), cancelled.getPassengerId())))
+                    .thenReturn(List.of(
+                            TestSecurity.user(2L, pending.getPassengerId()),
+                            TestSecurity.user(3L, cancelled.getPassengerId())));
 
             List<PoolMemberResponse> members = poolService.getPoolMembers(poolExternalId);
 
             assertThat(members).extracting(PoolMemberResponse::externalId)
                     .containsExactly(pending.getExternalId(), cancelled.getExternalId());
+            assertThat(members).extracting(PoolMemberResponse::username).containsExactly("user2", "user3");
             assertThat(members.getFirst()).isEqualTo(new PoolMemberResponse(
-                    pending.getExternalId(), poolExternalId, pending.getPassengerId(), ApprovalStatus.PENDING, 2));
+                    pending.getExternalId(), poolExternalId, pending.getPassengerId(), "user2", ApprovalStatus.PENDING, 2));
         }
 
         @Test
-        void nonOwnerCannotListMembers() {
-            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+        void memberWhoseUserIsMissingHasNullUsername() {
+            Pool pool = openPool(4, 1);
+            pool.setOwnerId(userExternalId);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            when(poolMemberRepository.findByPoolId(10L))
+                    .thenReturn(List.of(member(UUID.randomUUID(), ApprovalStatus.PENDING)));
+            when(userRepository.findAllByExternalIdIn(any())).thenReturn(List.of());
 
-            assertThatThrownBy(() -> poolService.getPoolMembers(poolExternalId))
-                    .isInstanceOf(ForbiddenOperationException.class)
-                    .hasMessage("Only the pool owner can view pool members.");
-            verify(poolMemberRepository, never()).findByPoolId(any());
+            assertThat(poolService.getPoolMembers(poolExternalId).getFirst().username()).isNull();
+        }
+
+        @Test
+        void nonOwnerSeesOnlyConfirmedMembers() {
+            PoolMember confirmed = member(UUID.randomUUID(), ApprovalStatus.CONFIRMED);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 2)));
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
+                    member(UUID.randomUUID(), ApprovalStatus.PENDING),
+                    confirmed,
+                    member(UUID.randomUUID(), ApprovalStatus.REJECTED),
+                    member(UUID.randomUUID(), ApprovalStatus.CANCELLED)));
+            when(userRepository.findAllByExternalIdIn(List.of(confirmed.getPassengerId())))
+                    .thenReturn(List.of(TestSecurity.user(2L, confirmed.getPassengerId())));
+
+            assertThat(poolService.getPoolMembers(poolExternalId))
+                    .extracting(PoolMemberResponse::externalId, PoolMemberResponse::username)
+                    .containsExactly(tuple(confirmed.getExternalId(), "user2"));
+        }
+
+        @Test
+        void anonymousVisitorSeesOnlyConfirmedMembers() {
+            TestSecurity.clear();
+            PoolMember confirmed = member(UUID.randomUUID(), ApprovalStatus.CONFIRMED);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 2)));
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
+                    member(UUID.randomUUID(), ApprovalStatus.PENDING), confirmed));
+
+            assertThat(poolService.getPoolMembers(poolExternalId))
+                    .extracting(PoolMemberResponse::externalId)
+                    .containsExactly(confirmed.getExternalId());
         }
 
         @Test
@@ -433,7 +473,7 @@ class PoolServiceImplTest {
             when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(mine));
 
             assertThat(poolService.getMyMembership(poolExternalId)).isEqualTo(new PoolMemberResponse(
-                    mine.getExternalId(), poolExternalId, userExternalId, ApprovalStatus.CONFIRMED, 2));
+                    mine.getExternalId(), poolExternalId, userExternalId, "user1", ApprovalStatus.CONFIRMED, 2));
         }
 
         @Test
