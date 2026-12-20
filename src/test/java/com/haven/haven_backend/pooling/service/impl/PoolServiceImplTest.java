@@ -103,8 +103,12 @@ class PoolServiceImplTest {
     }
 
     private CreatePoolRequest createRequest(Boolean creatorJoining) {
+        return createRequest(4, creatorJoining);
+    }
+
+    private CreatePoolRequest createRequest(int capacity, Boolean creatorJoining) {
         return new CreatePoolRequest(
-                PoolType.TRANSPORT, hubExternalId, 4, creatorJoining,
+                PoolType.TRANSPORT, hubExternalId, capacity, creatorJoining,
                 "Gate", waypointExternalId, VehicleCategory.CAB, null,
                 null, null, null
         );
@@ -160,6 +164,29 @@ class PoolServiceImplTest {
             PoolResponse response = poolService.createPool(createRequest(null));
 
             verify(poolMemberRepository, never()).save(any());
+            assertThat(response.filledSeats()).isZero();
+        }
+
+        @Test
+        void creatorJoiningSingleSeatPoolLocksIt() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(hostelRepository.findByExternalId(hubExternalId)).thenReturn(Optional.of(hub()));
+
+            PoolResponse response = poolService.createPool(createRequest(1, true));
+
+            assertThat(response.status()).isEqualTo(PoolStatus.LOCKED);
+            assertThat(response.filledSeats()).isEqualTo(1);
+            assertThat(response.availableSeats()).isZero();
+        }
+
+        @Test
+        void singleSeatPoolWithoutCreatorStaysOpen() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            when(hostelRepository.findByExternalId(hubExternalId)).thenReturn(Optional.of(hub()));
+
+            PoolResponse response = poolService.createPool(createRequest(1, null));
+
+            assertThat(response.status()).isEqualTo(PoolStatus.OPEN);
             assertThat(response.filledSeats()).isZero();
         }
 
@@ -231,6 +258,56 @@ class PoolServiceImplTest {
             assertThat(response.approvalStatus()).isEqualTo(ApprovalStatus.PENDING);
             assertThat(response.poolExternalId()).isEqualTo(poolExternalId);
             assertThat(response.requestedSeats()).isEqualTo(2);
+        }
+
+        @Test
+        void newPassengerDoesNotTakeSeatsUntilApproved() {
+            Pool pool = openPool(2, 1);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+
+            poolService.joinPool(poolExternalId, 1);
+
+            assertThat(pool.getFilledSeats()).isEqualTo(1);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.OPEN);
+        }
+
+        @Test
+        void ownerJoinsAsConfirmedAndTakesSeats() {
+            Pool pool = openPool(4, 1);
+            pool.setOwnerId(userExternalId);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+
+            JoinPoolResponse response = poolService.joinPool(poolExternalId, 2);
+
+            assertThat(response.approvalStatus()).isEqualTo(ApprovalStatus.CONFIRMED);
+            assertThat(pool.getFilledSeats()).isEqualTo(3);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.OPEN);
+        }
+
+        @Test
+        void ownerFillingLastSeatsLocksPool() {
+            Pool pool = openPool(4, 2);
+            pool.setOwnerId(userExternalId);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+
+            poolService.joinPool(poolExternalId, 2);
+
+            assertThat(pool.getFilledSeats()).isEqualTo(4);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.LOCKED);
+        }
+
+        @Test
+        void cancelledOwnerRejoinsAsConfirmed() {
+            Pool pool = openPool(4, 1);
+            pool.setOwnerId(userExternalId);
+            PoolMember cancelled = PoolMember.builder().approvalStatus(ApprovalStatus.CANCELLED).build();
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(cancelled));
+
+            poolService.joinPool(poolExternalId, 1);
+
+            assertThat(cancelled.getApprovalStatus()).isEqualTo(ApprovalStatus.CONFIRMED);
+            assertThat(pool.getFilledSeats()).isEqualTo(2);
         }
 
         @Test
