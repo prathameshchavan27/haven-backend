@@ -87,13 +87,16 @@ public class PoolServiceImpl implements PoolService {
                     .build();
             poolMemberRepository.save(member);
             pool.setFilledSeats(1);
+            if (pool.getFilledSeats() == pool.getCapacity()) {
+                pool.setStatus(poolStateMachine.transition(pool.getStatus(), PoolEvent.POOL_BECAME_FULL));
+            }
         }else {
             pool.setFilledSeats(0);
         }
 
-        log.info("Pool created: poolId={}, type={}, hostelId={}, capacity={}, creatorJoining={}",
+        log.info("Pool created: poolId={}, type={}, hostelId={}, capacity={}, creatorJoining={}, status={}",
                 pool.getExternalId(), pool.getType(), hostelHub.getExternalId(), pool.getCapacity(),
-                Boolean.TRUE.equals(request.creatorJoining()));
+                Boolean.TRUE.equals(request.creatorJoining()), pool.getStatus());
 
         return new PoolResponse(
                 pool.getExternalId(),
@@ -162,23 +165,36 @@ public class PoolServiceImpl implements PoolService {
             throw new IllegalStateException("Not enough seats available in the pool");
         }
 
+        // The owner can't approve their own request, so they are confirmed straight away.
+        boolean isOwner = pool.getOwnerId().equals(user.getExternalId());
+        ApprovalStatus status = isOwner ? ApprovalStatus.CONFIRMED : ApprovalStatus.PENDING;
+
         PoolMember member;
         if (existing != null) {
             // Rejoining after a cancellation: reuse the row, because (pool_id, passenger_id) is unique.
             member = existing;
             member.setRequestedSeats(requestedSeats);
-            member.setApprovalStatus(ApprovalStatus.PENDING);
+            member.setApprovalStatus(status);
         } else {
             member = PoolMember.builder()
                     .pool(pool)
                     .passengerId(user.getExternalId())
                     .requestedSeats(requestedSeats)
-                    .approvalStatus(ApprovalStatus.PENDING)
+                    .approvalStatus(status)
                     .build();
         }
         poolMemberRepository.save(member);
-        log.info("Join requested: poolId={}, memberId={}, seats={}, rejoin={}",
-                pool.getExternalId(), member.getExternalId(), requestedSeats, existing != null);
+
+        if (isOwner) {
+            pool.setFilledSeats(pool.getFilledSeats() + requestedSeats);
+            if (pool.getFilledSeats() == pool.getCapacity()) {
+                pool.setStatus(poolStateMachine.transition(pool.getStatus(), PoolEvent.POOL_BECAME_FULL));
+            }
+        }
+
+        log.info("Join requested: poolId={}, memberId={}, seats={}, status={}, poolStatus={}, rejoin={}",
+                pool.getExternalId(), member.getExternalId(), requestedSeats, status, pool.getStatus(),
+                existing != null);
 
         return new JoinPoolResponse(
                 member.getExternalId(),
