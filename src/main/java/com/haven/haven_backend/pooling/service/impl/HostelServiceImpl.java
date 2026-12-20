@@ -58,6 +58,7 @@ public class HostelServiceImpl implements HostelService {
                 .build();
 
         hostelRepository.save(h);
+        log.info("Hostel created: hostelId={}, qrSlugKey={}", h.getExternalId(), h.getQrSlugKey());
         return hostelMapper.toHostelResponse(h);
     }
 
@@ -90,6 +91,7 @@ public class HostelServiceImpl implements HostelService {
         hostel.setQrSlugKey(newQrSlugKey);
 
         hostelRepository.save(hostel);
+        log.info("Hostel updated: hostelId={}, qrSlugKey={}", hostel.getExternalId(), hostel.getQrSlugKey());
         return hostelMapper.toHostelResponse(hostel);
     }
 
@@ -104,10 +106,10 @@ public class HostelServiceImpl implements HostelService {
     public HostelResponse getHostelByQrSlugKey(String qrSlugKey) {
         Optional<HostelResponse> cachedResponse = cacheService.get(boardCacheKey(qrSlugKey), HostelResponse.class);
         if (cachedResponse.isPresent()) {
-            log.info("Hostel board cache HIT: {}", qrSlugKey);
+            log.debug("Hostel board cache HIT: {}", qrSlugKey);
             return cachedResponse.get();
         }
-        log.info("Hostel board cache MISS: {}", qrSlugKey);
+        log.debug("Hostel board cache MISS: {}", qrSlugKey);
         HostelHub hostel = hostelRepository.findByQrSlugKey(qrSlugKey)
                 .orElseThrow(() -> new ResourceNotFoundException("HOSTEL", "Hostel with qrSlugKey " + qrSlugKey + " not found"));
         HostelResponse response = hostelMapper.toHostelResponse(hostel);

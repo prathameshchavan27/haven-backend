@@ -92,6 +92,7 @@ public class ItineraryServiceImpl implements ItineraryService {
                 .build();
 
         i = itineraryRepository.save(i);
+        log.info("Itinerary created: itineraryId={}, visibility={}", i.getExternalId(), i.getVisibility());
 
         // 💡 Fix 2: Explicitly construct your response DTO instead of relying on ModelMapper
         return itineraryMapper.toItineraryResponse(i,user.getExternalId());
@@ -118,6 +119,7 @@ public class ItineraryServiceImpl implements ItineraryService {
                 .build();
 
         day = itineraryDayRepository.save(day);
+        log.info("Day added: itineraryId={}, dayNumber={}", i.getExternalId(), existingDayCount + 1);
         return "Day added to Itinerary";
     }
 
@@ -130,7 +132,6 @@ public class ItineraryServiceImpl implements ItineraryService {
 
         User creator = userRepository.findById(itinerary.getCreatorId())
                 .orElseThrow(() -> new ResourceNotFoundException("USER", "User not found"));
-        log.info("{}",itinerary.getSourceItineraryId());
 
         return itineraryMapper.toItineraryDetailsResponse(itinerary,creator.getExternalId(),itinerary.getSourceItineraryId()!=null? true:false);
     }
@@ -140,11 +141,8 @@ public class ItineraryServiceImpl implements ItineraryService {
         ItineraryDay day = itineraryDayRepository.findByExternalId(itineraryDayExternalId)
                 .orElseThrow(() -> new ResourceNotFoundException("ITINERARY_DAY", "Itinerary day not found with id: "+itineraryDayExternalId));
 
-        log.info("Adding waypoint to itinerary day: {}", itineraryDayExternalId);
         User u = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         User user = getUser(u.getExternalId());
-
-        log.info("User ID: {}, Itinerary Creator ID: {}", user.getId(), day.getItinerary().getCreatorId());
 
         if(!Objects.equals(day.getItinerary().getCreatorId(), user.getId())){
             throw new ResourceNotFoundException("ITINERARY_DAY", "User is not the creator of the itinerary day");
@@ -165,6 +163,7 @@ public class ItineraryServiceImpl implements ItineraryService {
 
         day.getWaypoints().add(w);
         itineraryDayRepository.save(day);
+        log.info("Waypoint added: dayId={}, waypointId={}, position={}", day.getExternalId(), w.getExternalId(), w.getSequencePosition());
 
         return "Waypoint added to day";
     }
@@ -194,6 +193,7 @@ public class ItineraryServiceImpl implements ItineraryService {
         }
 
         itineraryRepository.save(i);
+        log.info("Itinerary updated: itineraryId={}", i.getExternalId());
         return itineraryMapper.toItineraryResponse(i,user.getExternalId());
     }
 
@@ -209,8 +209,6 @@ public class ItineraryServiceImpl implements ItineraryService {
             throw new ResourceNotFoundException("WAYPOINT", "User is not the creator of the itinerary day");
         }
 
-        log.info("Updating waypoint sequence to position: {}", request.sequencePosition());
-
         if(request.locationName() != null)
             w.setLocationName(request.locationName());
         if(request.mapUrl() != null)
@@ -225,6 +223,7 @@ public class ItineraryServiceImpl implements ItineraryService {
             w.setActivityNotes(request.activityNotes());
 
         waypointRepository.save(w);
+        log.info("Waypoint updated: waypointId={}", w.getExternalId());
         return "Waypoint updated";
     }
 
@@ -241,6 +240,7 @@ public class ItineraryServiceImpl implements ItineraryService {
         }
 
         waypointRepository.delete(w);
+        log.info("Waypoint deleted: waypointId={}", w.getExternalId());
 
         return "Waypoint deleted";
     }
@@ -258,6 +258,8 @@ public class ItineraryServiceImpl implements ItineraryService {
         }
 
         itineraryDayRepository.delete(day);
+        log.info("Day deleted: itineraryId={}, dayId={}, dayNumber={}",
+                day.getItinerary().getExternalId(), day.getExternalId(), day.getDayNumber());
         return "Itinerary day deleted";
     }
 
@@ -308,6 +310,8 @@ public class ItineraryServiceImpl implements ItineraryService {
         clonedItinerary.setSourceItineraryId(itinerary.getId());
         itineraryRepository.save(itinerary);
         clonedItinerary = itineraryRepository.save(clonedItinerary);
+        log.info("Itinerary cloned: sourceId={}, cloneId={}, days={}",
+                itinerary.getExternalId(), clonedItinerary.getExternalId(), clonedItinerary.getDays().size());
 
         return itineraryMapper.toItineraryDetailsResponse(clonedItinerary,user.getExternalId(), true);
     }

@@ -79,10 +79,6 @@ public class PoolServiceImpl implements PoolService {
 
         if(Boolean.TRUE.equals(request.creatorJoining())) {
 
-            log.info("Creating PoolMember: userId={}, poolId={}",
-                    user.getExternalId(),
-                    pool.getId());
-
             PoolMember member = PoolMember.builder()
                     .pool(pool)
                     .passengerId(user.getExternalId())
@@ -94,6 +90,10 @@ public class PoolServiceImpl implements PoolService {
         }else {
             pool.setFilledSeats(0);
         }
+
+        log.info("Pool created: poolId={}, type={}, hostelId={}, capacity={}, creatorJoining={}",
+                pool.getExternalId(), pool.getType(), hostelHub.getExternalId(), pool.getCapacity(),
+                Boolean.TRUE.equals(request.creatorJoining()));
 
         return new PoolResponse(
                 pool.getExternalId(),
@@ -177,6 +177,8 @@ public class PoolServiceImpl implements PoolService {
                     .build();
         }
         poolMemberRepository.save(member);
+        log.info("Join requested: poolId={}, memberId={}, seats={}, rejoin={}",
+                pool.getExternalId(), member.getExternalId(), requestedSeats, existing != null);
 
         return new JoinPoolResponse(
                 member.getExternalId(),

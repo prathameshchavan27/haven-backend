@@ -37,3 +37,6 @@ build/
 
 ### Environment ###
 .env
+
+# Log files (LOG_FILE)
+logs/

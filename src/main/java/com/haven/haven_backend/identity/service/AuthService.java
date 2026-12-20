@@ -11,6 +11,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -29,13 +30,20 @@ public class AuthService {
     public AuthTokens login(LoginDto loginDto, String ipAddress) {
         authRateLimiter.checkLogin(ipAddress, loginDto.email());
 
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(loginDto.email(), loginDto.password())
-        );
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(loginDto.email(), loginDto.password())
+            );
+        } catch (AuthenticationException ex) {
+            log.warn("Login failed from ip={}: {}", ipAddress, ex.getMessage());
+            throw ex;
+        }
 
         authRateLimiter.onLoginSuccess(loginDto.email());
 
         User user = (User) authentication.getPrincipal();
+        log.info("Login succeeded: userId={}", user.getExternalId());
         return issueTokens(user);
     }
 
@@ -46,15 +54,19 @@ public class AuthService {
     public AuthTokens refreshToken(String refreshToken) {
         JwtService.RefreshTokenClaims claims = jwtService.parseRefreshToken(refreshToken);
         if (!refreshTokenStore.consume(claims.tokenId())) {
+            log.warn("Rejected revoked refresh token: userId={}", claims.userExternalId());
             throw new AuthenticationServiceException("Refresh token has been revoked");
         }
         User user = userService.getUserByExternalId(claims.userExternalId());
+        log.info("Tokens refreshed: userId={}", user.getExternalId());
         return issueTokens(user);
     }
 
     public void logout(String refreshToken) {
         try {
-            refreshTokenStore.revoke(jwtService.parseRefreshToken(refreshToken).tokenId());
+            JwtService.RefreshTokenClaims claims = jwtService.parseRefreshToken(refreshToken);
+            refreshTokenStore.revoke(claims.tokenId());
+            log.info("Logged out: userId={}", claims.userExternalId());
         } catch (JwtException ex) {
             // An invalid or expired token can't be used anyway; logout still succeeds.
             log.debug("Ignoring invalid refresh token on logout: {}", ex.getMessage());
