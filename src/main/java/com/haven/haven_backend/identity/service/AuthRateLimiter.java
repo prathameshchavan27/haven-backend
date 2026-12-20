@@ -5,11 +5,13 @@ import com.haven.haven_backend.common.ratelimit.RateLimitResult;
 import com.haven.haven_backend.common.ratelimit.RateLimitRule;
 import com.haven.haven_backend.common.ratelimit.RateLimitService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.Locale;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthRateLimiter {
@@ -35,6 +37,9 @@ public class AuthRateLimiter {
     private void check(String key, RateLimitRule rule) {
         RateLimitResult result = rateLimitService.checkRateLimit(key, rule);
         if (!result.allowed()) {
+            // Log the rule (e.g. "login:email"), not the full key, so emails stay out of the logs
+            log.warn("Auth rate limit hit: rule={}, limit={} per {}s",
+                    key.substring(0, key.lastIndexOf(':')), rule.limit(), rule.window().toSeconds());
             // The counter expires at most one window after it started, so the window is a safe upper bound.
             throw new RateLimitExceededException(rule.window().toSeconds());
         }

@@ -52,12 +52,6 @@ public class PoolMemberServiceImpl implements PoolMemberService {
                 .getAuthentication()
                 .getPrincipal();
 
-        log.info(
-                "Pool owner ID: {} Current user ID: {}",
-                pool.getOwnerId(),
-                user.getExternalId()
-        );
-
         if (!pool.getOwnerId().equals(user.getExternalId())) {
             throw new ForbiddenOperationException(
                     "Only the pool owner can approve pool members."
@@ -78,12 +72,6 @@ public class PoolMemberServiceImpl implements PoolMemberService {
             );
         }
 
-        log.info(
-                "Pool loaded: version={}, filledSeats={}",
-                pool.getVersion(),
-                pool.getFilledSeats()
-        );
-
         poolMember.setApprovalStatus(ApprovalStatus.CONFIRMED);
 
 
@@ -99,11 +87,9 @@ public class PoolMemberServiceImpl implements PoolMemberService {
             pool.setStatus(nextStatus);
         }
 
-        log.info(
-                "AFTER pool update: id={}, filledSeats={}",
-                pool.getId(),
-                pool.getFilledSeats()
-        );
+        log.info("Pool member approved: memberId={}, poolId={}, seats={}/{}, poolStatus={}",
+                poolMember.getExternalId(), pool.getExternalId(),
+                pool.getFilledSeats(), pool.getCapacity(), pool.getStatus());
 
         poolMemberRepository.save(poolMember);
         poolRepository.save(pool);
@@ -131,11 +117,6 @@ public class PoolMemberServiceImpl implements PoolMemberService {
             );
         }
 
-        log.info(
-                "Pool member ID: {} Current user ID: {}",
-                poolMember.getPassengerId(),
-                user.getExternalId()
-        );
         if(!poolMember.getPassengerId().equals(user.getExternalId())) {
             throw new ForbiddenOperationException(
                     "You cannot cancel another passenger's membership."
@@ -148,11 +129,6 @@ public class PoolMemberServiceImpl implements PoolMemberService {
                     "Pool member is already cancelled."
             );
         }
-
-        log.info(
-                "Pool member approval status: {}",
-                poolMember.getApprovalStatus()
-        );
 
         if(poolMember.getApprovalStatus() == ApprovalStatus.CONFIRMED) {
             // An OPEN pool stays OPEN; any other status must allow MEMBER_CANCELED (LOCKED -> OPEN).
@@ -168,6 +144,9 @@ public class PoolMemberServiceImpl implements PoolMemberService {
             );
         }
 
+        log.info("Pool member cancelled: memberId={}, poolId={}, previousStatus={}, seats={}/{}, poolStatus={}",
+                poolMember.getExternalId(), pool.getExternalId(), poolMember.getApprovalStatus(),
+                pool.getFilledSeats(), pool.getCapacity(), pool.getStatus());
         poolMember.setApprovalStatus(ApprovalStatus.CANCELLED);
         return  "Pool member cancelled successfully";
     }

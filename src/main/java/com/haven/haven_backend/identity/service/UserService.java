@@ -13,6 +13,7 @@ import com.haven.haven_backend.identity.repository.UserRepository;
 import com.haven.haven_backend.masterdata.entity.State;
 import com.haven.haven_backend.masterdata.repository.StateRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
 import org.springframework.security.authentication.BadCredentialsException;
 
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @Transactional
 @RequiredArgsConstructor
@@ -77,6 +79,7 @@ public class UserService implements UserDetailsService {
         } catch (DataIntegrityViolationException ex) {
             throw new EmailAlreadyRegisteredException();
         }
+        log.info("User signed up: userId={}", savedUser.getExternalId());
         return new UserDto(
                 savedUser.getExternalId(),
                 savedUser.getEmail(),
@@ -103,6 +106,7 @@ public class UserService implements UserDetailsService {
         user.getTravelTags().addAll(request.travelTags());
         user.setIsProfileComplete(true);
         userRepository.save(user);
+        log.info("Profile completed: userId={}, stateId={}, tags={}", user.getExternalId(), request.stateId(), request.travelTags());
 
 
         return new UserProfileResponse(
@@ -121,7 +125,6 @@ public class UserService implements UserDetailsService {
         User u = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         User user = userRepository.findProfileByExternalId(u.getExternalId())
                 .orElseThrow(() -> new ResourceNotFoundException("USER", "Profile context not found"));
-        System.out.println(user.getTravelTags());
         return identityMapper.toUserProfileResponse(user);
     }
 }

@@ -1,5 +1,6 @@
 package com.haven.haven_backend.identity.filters;
 
+import com.haven.haven_backend.common.logging.RequestLoggingFilter;
 import com.haven.haven_backend.common.ratelimit.RateLimitResult;
 import com.haven.haven_backend.common.ratelimit.RateLimitRule;
 import com.haven.haven_backend.common.ratelimit.RateLimitService;
@@ -11,6 +12,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
@@ -27,6 +30,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
@@ -69,8 +73,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         new WebAuthenticationDetailsSource().buildDetails(request)
                 );
                 SecurityContextHolder.getContext().setAuthentication(authenticationToken);
+                MDC.put(RequestLoggingFilter.MDC_USER_ID, user.getExternalId().toString());
             }
         } catch (Exception ex) {
+            log.warn("Rejected access token: {}", ex.getMessage());
             handlerExceptionResolver.resolveException(request, response, null, ex);
             return;
         }
@@ -78,14 +84,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (user != null) {
             String requestPath = request.getServletPath();
             if(HttpMethod.POST.matches(request.getMethod()) && "/v1/pools".equals(requestPath)) {
-                System.out.println("✅ User " + user.getEmail() + " is authenticated and authorized to create a pool.");
-
                 String key = "pool-create:" + user.getExternalId();
 
                 RateLimitResult result = rateLimitService.checkRateLimit(key, POOL_CREATE_RATE_LIMIT);
 
                 if(!result.allowed()) {
-                    System.out.println("❌ User " + user.getEmail() + " exceeded the rate limit for creating pools.");
+                    log.warn("Pool creation rate limit exceeded");
                     response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
                     response.setHeader(
                             "X-RateLimit-Limit",
