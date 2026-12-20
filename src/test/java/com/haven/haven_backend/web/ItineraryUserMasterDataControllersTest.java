@@ -2,6 +2,7 @@ package com.haven.haven_backend.web;
 
 import com.haven.haven_backend.itinerary.controller.ItineraryController;
 
+import com.haven.haven_backend.common.enums.Gender;
 import com.haven.haven_backend.common.enums.TravelTags;
 import com.haven.haven_backend.common.enums.Visibility;
 import com.haven.haven_backend.common.exceptions.GlobalExceptionHandler;
@@ -166,16 +167,16 @@ class ItineraryUserMasterDataControllersTest {
         private final UserService service = mock(UserService.class);
         private final MockMvc mvc = mvcFor(new UserController(service));
         private final UserProfileResponse profile = new UserProfileResponse(
-                UUID.randomUUID(), "alice", "Panaji", "Goa", "India", "IND", true, List.of(TravelTags.FOODIE));
+                UUID.randomUUID(), "alice", Gender.FEMALE, "Panaji", "Goa", "India", "IND", true, List.of(TravelTags.FOODIE));
 
         @Test
         void completeProfile() throws Exception {
-            when(service.completeProfile(new CompleteProfileRequest("Panaji", 3, List.of(TravelTags.FOODIE))))
+            when(service.completeProfile(new CompleteProfileRequest("Panaji", 3, List.of(TravelTags.FOODIE), Gender.FEMALE)))
                     .thenReturn(profile);
 
             mvc.perform(put("/v1/users/complete-profile")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"hometown\":\"Panaji\",\"stateId\":3,\"travelTags\":[\"FOODIE\"]}"))
+                            .content("{\"hometown\":\"Panaji\",\"stateId\":3,\"travelTags\":[\"FOODIE\"],\"gender\":\"FEMALE\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.countryIso").value("IND"))
                     .andExpect(jsonPath("$.travelTags[0]").value("FOODIE"));
@@ -187,7 +188,8 @@ class ItineraryUserMasterDataControllersTest {
 
             mvc.perform(get("/v1/users/profile"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.username").value("alice"));
+                    .andExpect(jsonPath("$.username").value("alice"))
+                    .andExpect(jsonPath("$.gender").value("FEMALE"));
         }
     }
 

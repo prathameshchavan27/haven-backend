@@ -1,5 +1,6 @@
 package com.haven.haven_backend.mapper;
 
+import com.haven.haven_backend.common.enums.Gender;
 import com.haven.haven_backend.common.enums.HostelStatus;
 import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.common.enums.TravelTags;
@@ -128,6 +129,7 @@ class MapperTest {
             UUID id = UUID.randomUUID();
             User user = TestSecurity.user(1L, id);
             user.setHometown("Panaji");
+            user.setGender(Gender.FEMALE);
             user.setIsProfileComplete(true);
             user.setState(State.builder().name("Goa")
                     .country(Country.builder().name("India").isoCode("IND").build()).build());
@@ -136,7 +138,7 @@ class MapperTest {
             UserProfileResponse response = mapper.toUserProfileResponse(user);
 
             assertThat(response).isEqualTo(new UserProfileResponse(
-                    id, "user1", "Panaji", "Goa", "India", "IND", true, List.of(TravelTags.FOODIE)));
+                    id, "user1", Gender.FEMALE, "Panaji", "Goa", "India", "IND", true, List.of(TravelTags.FOODIE)));
             assertThat(response.travelTags()).isNotSameAs(user.getTravelTags());
         }
 
@@ -147,6 +149,7 @@ class MapperTest {
 
             UserProfileResponse response = mapper.toUserProfileResponse(user);
 
+            assertThat(response.gender()).isNull();
             assertThat(response.stateName()).isNull();
             assertThat(response.countryIso()).isNull();
             assertThat(response.travelTags()).isNull();
