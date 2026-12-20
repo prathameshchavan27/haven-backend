@@ -5,6 +5,7 @@ import com.haven.haven_backend.common.enums.PoolStatus;
 import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.common.enums.VehicleCategory;
 import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
+import com.haven.haven_backend.common.exceptions.InvalidStateTransitionException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.identity.entity.User;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
@@ -20,6 +21,7 @@ import com.haven.haven_backend.pooling.mapper.PoolMapper;
 import com.haven.haven_backend.pooling.repository.HostelRepository;
 import com.haven.haven_backend.pooling.repository.PoolMemberRepository;
 import com.haven.haven_backend.pooling.repository.PoolRepository;
+import com.haven.haven_backend.pooling.strategy.PoolStateMachine;
 import com.haven.haven_backend.pooling.strategy.PoolStrategy;
 import com.haven.haven_backend.pooling.strategy.PoolStrategyFactory;
 import com.haven.haven_backend.support.TestSecurity;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -57,6 +60,7 @@ class PoolServiceImplTest {
     @Mock private PoolMemberRepository poolMemberRepository;
     @Mock private PoolMapper poolMapper;
     @Mock private PoolStrategy strategy;
+    @Spy private PoolStateMachine poolStateMachine = new PoolStateMachine();
 
     @InjectMocks
     private PoolServiceImpl poolService;
@@ -401,5 +405,106 @@ class PoolServiceImplTest {
         assertThat(response.externalId()).isEqualTo(poolExternalId);
         assertThat(response.availableSeats()).isEqualTo(2);
         assertThat(response.details()).isSameAs(details);
+    }
+
+    @Nested
+    class Lifecycle {
+
+        private Pool ownedPool(PoolStatus status) {
+            Pool pool = openPool(4, 2);
+            pool.setOwnerId(userExternalId);
+            pool.setStatus(status);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            return pool;
+        }
+
+        private PoolMember member(ApprovalStatus status) {
+            return PoolMember.builder()
+                    .externalId(UUID.randomUUID())
+                    .passengerId(UUID.randomUUID())
+                    .requestedSeats(1)
+                    .approvalStatus(status)
+                    .build();
+        }
+
+        @Test
+        void ownerLocksOpenPool() {
+            Pool pool = ownedPool(PoolStatus.OPEN);
+
+            assertThat(poolService.lock(poolExternalId)).isEqualTo("Pool locked successfully.");
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.LOCKED);
+        }
+
+        @Test
+        void ownerDepartsLockedPool() {
+            Pool pool = ownedPool(PoolStatus.LOCKED);
+
+            assertThat(poolService.depart(poolExternalId)).isEqualTo("Departure confirmed successfully.");
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.DEPARTED);
+        }
+
+        @Test
+        void departingOpenPoolIsInvalidTransition() {
+            Pool pool = ownedPool(PoolStatus.OPEN);
+
+            assertThatThrownBy(() -> poolService.depart(poolExternalId))
+                    .isInstanceOf(InvalidStateTransitionException.class);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.OPEN);
+        }
+
+        @Test
+        void lockingLockedPoolIsInvalidTransition() {
+            ownedPool(PoolStatus.LOCKED);
+
+            assertThatThrownBy(() -> poolService.lock(poolExternalId))
+                    .isInstanceOf(InvalidStateTransitionException.class);
+        }
+
+        @Test
+        void nonOwnerCannotChangeStatus() {
+            Pool pool = openPool(4, 2);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+
+            assertThatThrownBy(() -> poolService.lock(poolExternalId))
+                    .isInstanceOf(ForbiddenOperationException.class)
+                    .hasMessage("Only the pool owner can change the pool's status.");
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.OPEN);
+        }
+
+        @Test
+        void unknownPoolIsNotFound() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.cancel(poolExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class);
+        }
+
+        @Test
+        void cancelCancelsPendingAndConfirmedMembersOnly() {
+            Pool pool = ownedPool(PoolStatus.LOCKED);
+            PoolMember pending = member(ApprovalStatus.PENDING);
+            PoolMember confirmed = member(ApprovalStatus.CONFIRMED);
+            PoolMember rejected = member(ApprovalStatus.REJECTED);
+            PoolMember cancelled = member(ApprovalStatus.CANCELLED);
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(pending, confirmed, rejected, cancelled));
+
+            assertThat(poolService.cancel(poolExternalId)).isEqualTo("Cancellation confirmed successfully.");
+
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.CANCELED);
+            assertThat(pool.getFilledSeats()).isZero();
+            assertThat(pending.getApprovalStatus()).isEqualTo(ApprovalStatus.CANCELLED);
+            assertThat(confirmed.getApprovalStatus()).isEqualTo(ApprovalStatus.CANCELLED);
+            assertThat(rejected.getApprovalStatus()).isEqualTo(ApprovalStatus.REJECTED);
+            assertThat(cancelled.getApprovalStatus()).isEqualTo(ApprovalStatus.CANCELLED);
+        }
+
+        @Test
+        void cancellingDepartedPoolLeavesMembersAlone() {
+            ownedPool(PoolStatus.DEPARTED);
+
+            assertThatThrownBy(() -> poolService.cancel(poolExternalId))
+                    .isInstanceOf(InvalidStateTransitionException.class);
+            verify(poolMemberRepository, never()).findByPoolId(any());
+        }
     }
 }

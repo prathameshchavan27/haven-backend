@@ -253,4 +253,80 @@ class PoolMemberServiceImplTest {
                     .isInstanceOf(ResourceNotFoundException.class);
         }
     }
+
+    @Nested
+    class Reject {
+
+        @Test
+        void ownerRejectsPendingMemberWithoutTouchingSeats() {
+            Pool pool = pool(PoolStatus.OPEN, 4, 1);
+            PoolMember member = member(pool, ApprovalStatus.PENDING, 2);
+            signInAs(ownerId);
+
+            assertThat(service.rejectPoolMember(memberExternalId)).isEqualTo("Pool member rejected successfully");
+
+            assertThat(member.getApprovalStatus()).isEqualTo(ApprovalStatus.REJECTED);
+            assertThat(pool.getFilledSeats()).isEqualTo(1);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.OPEN);
+        }
+
+        @Test
+        void ownerCanRejectPendingMemberOfLockedPool() {
+            PoolMember member = member(pool(PoolStatus.LOCKED, 4, 4), ApprovalStatus.PENDING, 1);
+            signInAs(ownerId);
+
+            service.rejectPoolMember(memberExternalId);
+
+            assertThat(member.getApprovalStatus()).isEqualTo(ApprovalStatus.REJECTED);
+        }
+
+        @Test
+        void nonOwnerIsForbidden() {
+            PoolMember member = member(pool(PoolStatus.OPEN, 4, 1), ApprovalStatus.PENDING, 1);
+            signInAs(passengerId);
+
+            assertThatThrownBy(() -> service.rejectPoolMember(memberExternalId))
+                    .isInstanceOf(ForbiddenOperationException.class)
+                    .hasMessage("Only the pool owner can reject pool members.");
+            assertThat(member.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
+        }
+
+        @Test
+        void nonOwnerIsForbiddenBeforePoolStatusIsRevealed() {
+            member(pool(PoolStatus.DEPARTED, 4, 1), ApprovalStatus.PENDING, 1);
+            signInAs(passengerId);
+
+            assertThatThrownBy(() -> service.rejectPoolMember(memberExternalId))
+                    .isInstanceOf(ForbiddenOperationException.class);
+        }
+
+        @Test
+        void confirmedMemberCannotBeRejected() {
+            PoolMember member = member(pool(PoolStatus.OPEN, 4, 2), ApprovalStatus.CONFIRMED, 1);
+            signInAs(ownerId);
+
+            assertThatThrownBy(() -> service.rejectPoolMember(memberExternalId))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Pool member is already processed.");
+            assertThat(member.getApprovalStatus()).isEqualTo(ApprovalStatus.CONFIRMED);
+        }
+
+        @Test
+        void cannotRejectOnDepartedPool() {
+            member(pool(PoolStatus.DEPARTED, 4, 1), ApprovalStatus.PENDING, 1);
+            signInAs(ownerId);
+
+            assertThatThrownBy(() -> service.rejectPoolMember(memberExternalId))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Cannot reject pool member. Pool is no longer active.");
+        }
+
+        @Test
+        void unknownMemberIsNotFound() {
+            when(poolMemberRepository.findByExternalId(memberExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.rejectPoolMember(memberExternalId))
+                    .isInstanceOf(ResourceNotFoundException.class);
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.haven.haven_backend.pooling.service.impl;
 
+import com.haven.haven_backend.common.enums.PoolEvent;
 import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
 import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.common.enums.ApprovalStatus;
@@ -19,6 +20,7 @@ import com.haven.haven_backend.pooling.repository.HostelRepository;
 import com.haven.haven_backend.pooling.repository.PoolMemberRepository;
 import com.haven.haven_backend.pooling.repository.PoolRepository;
 import com.haven.haven_backend.pooling.service.PoolService;
+import com.haven.haven_backend.pooling.strategy.PoolStateMachine;
 import com.haven.haven_backend.pooling.strategy.PoolStrategy;
 import com.haven.haven_backend.pooling.strategy.PoolStrategyFactory;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +46,7 @@ public class PoolServiceImpl implements PoolService {
     private final PoolRepository poolRepository;
     private final HostelRepository hostelRepository;
     private final PoolMemberRepository poolMemberRepository;
+    private final PoolStateMachine poolStateMachine;
     private final PoolMapper poolMapper;
     @Override
     @Transactional
@@ -70,12 +73,9 @@ public class PoolServiceImpl implements PoolService {
 
         poolRepository.save(pool);
 
-
         strategy.createDetails(pool, request);
 
         PoolDetailsResponse details = strategy.getDetailsResponse(pool);
-
-
 
         if(Boolean.TRUE.equals(request.creatorJoining())) {
 
@@ -186,6 +186,51 @@ public class PoolServiceImpl implements PoolService {
                 member.getRequestedSeats(),
                 member.getApprovalStatus()
         );
+    }
+
+    @Override
+    public String lock(UUID poolExternalId) {
+        transitionAsOwner(poolExternalId, PoolEvent.OWNER_LOCKED);
+        return "Pool locked successfully.";
+    }
+
+    @Override
+    public String depart(UUID poolExternalId) {
+        transitionAsOwner(poolExternalId, PoolEvent.OWNER_CONFIRMED_DEPARTURE);
+        return "Departure confirmed successfully.";
+    }
+
+    @Override
+    public String cancel(UUID poolExternalId) {
+        Pool pool = transitionAsOwner(poolExternalId, PoolEvent.OWNER_CANCELED);
+
+        List<PoolMember> activeMembers = poolMemberRepository.findByPoolId(pool.getId()).stream()
+                .filter(member -> member.getApprovalStatus() == ApprovalStatus.PENDING
+                        || member.getApprovalStatus() == ApprovalStatus.CONFIRMED)
+                .toList();
+        activeMembers.forEach(member -> member.setApprovalStatus(ApprovalStatus.CANCELLED));
+        // No member holds a seat once the pool is cancelled
+        pool.setFilledSeats(0);
+
+        log.info("Pool members cancelled with pool: poolId={}, count={}", pool.getExternalId(), activeMembers.size());
+        return "Cancellation confirmed successfully.";
+    }
+
+    // Loads the pool, checks the caller owns it and applies the event; the state machine rejects invalid moves.
+    private Pool transitionAsOwner(UUID poolExternalId, PoolEvent event) {
+        Pool pool = poolRepository.findByExternalId(poolExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
+
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof User user) || !user.getExternalId().equals(pool.getOwnerId())) {
+            throw new ForbiddenOperationException("Only the pool owner can change the pool's status.");
+        }
+
+        PoolStatus previousStatus = pool.getStatus();
+        pool.setStatus(poolStateMachine.transition(previousStatus, event));
+        log.info("Pool status changed: poolId={}, event={}, {} -> {}",
+                pool.getExternalId(), event, previousStatus, pool.getStatus());
+        return pool;
     }
 
     @Override

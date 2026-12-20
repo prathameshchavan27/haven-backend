@@ -60,6 +60,21 @@ public class PoolController {
         );
     }
 
+    @PostMapping("/{poolExternalId}/lock")
+    public ResponseEntity<String> lockPool(@PathVariable UUID poolExternalId) {
+        return ResponseEntity.status(HttpStatus.OK).body(poolService.lock(poolExternalId));
+    }
+
+    @PostMapping("/{poolExternalId}/depart")
+    public ResponseEntity<String> departPool(@PathVariable UUID poolExternalId) {
+        return ResponseEntity.status(HttpStatus.OK).body(poolService.depart(poolExternalId));
+    }
+
+    @PostMapping("/{poolExternalId}/cancel")
+    public ResponseEntity<String> cancelPool(@PathVariable UUID poolExternalId) {
+        return ResponseEntity.status(HttpStatus.OK).body(poolService.cancel(poolExternalId));
+    }
+
     @GetMapping("/{poolExternalId}/members")
     public ResponseEntity<List<PoolMemberResponse>> getPoolMembers(@PathVariable UUID poolExternalId) {
         return ResponseEntity.status(HttpStatus.OK).body(poolService.getPoolMembers(poolExternalId));

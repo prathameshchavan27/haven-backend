@@ -210,6 +210,42 @@ class PoolingControllersTest {
         }
 
         @Test
+        void lockDepartAndCancelRouteToService() throws Exception {
+            when(poolService.lock(POOL_ID)).thenReturn("Pool locked successfully.");
+            when(poolService.depart(POOL_ID)).thenReturn("Departure confirmed successfully.");
+            when(poolService.cancel(POOL_ID)).thenReturn("Cancellation confirmed successfully.");
+
+            mvc.perform(post("/v1/pools/{id}/lock", POOL_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("Pool locked successfully."));
+            mvc.perform(post("/v1/pools/{id}/depart", POOL_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("Departure confirmed successfully."));
+            mvc.perform(post("/v1/pools/{id}/cancel", POOL_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("Cancellation confirmed successfully."));
+        }
+
+        @Test
+        void departingOpenPoolIs409() throws Exception {
+            when(poolService.depart(POOL_ID)).thenThrow(new InvalidStateTransitionException("OPEN", "OWNER_CONFIRMED_DEPARTURE"));
+
+            mvc.perform(post("/v1/pools/{id}/depart", POOL_ID))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.errorCode").value("INVALID_STATE_TRANSITION"));
+        }
+
+        @Test
+        void lockByNonOwnerIs403() throws Exception {
+            when(poolService.lock(POOL_ID))
+                    .thenThrow(new ForbiddenOperationException("Only the pool owner can change the pool's status."));
+
+            mvc.perform(post("/v1/pools/{id}/lock", POOL_ID))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        }
+
+        @Test
         void membersUsesPoolIdFromPath() throws Exception {
             UUID memberId = UUID.randomUUID();
             when(poolService.getPoolMembers(POOL_ID)).thenReturn(List.of(
@@ -289,6 +325,24 @@ class PoolingControllersTest {
             mvc.perform(patch("/v1/pool-members/{id}/approve", memberId))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        }
+
+        @Test
+        void reject() throws Exception {
+            when(service.rejectPoolMember(memberId)).thenReturn("Pool member rejected successfully");
+
+            mvc.perform(patch("/v1/pool-members/{id}/reject", memberId))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("Pool member rejected successfully"));
+        }
+
+        @Test
+        void rejectingProcessedMemberIs409() throws Exception {
+            when(service.rejectPoolMember(memberId)).thenThrow(new IllegalStateException("Pool member is already processed."));
+
+            mvc.perform(patch("/v1/pool-members/{id}/reject", memberId))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.errorCode").value("INVALID_OPERATION"));
         }
 
         @Test
