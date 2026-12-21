@@ -93,7 +93,7 @@ class SecurityIntegrationTest {
     void myMembershipWorksWithValidToken() throws Exception {
         tokenIsValid();
         when(poolService.getMyMembership(poolId)).thenReturn(new PoolMemberResponse(
-                UUID.randomUUID(), poolId, userId, "user1", ApprovalStatus.PENDING, 1));
+                UUID.randomUUID(), poolId, userId, "user1", null, ApprovalStatus.PENDING, 1));
 
         mvc.perform(get("/v1/pools/{id}/members/me", poolId).header("Authorization", "Bearer good"))
                 .andExpect(status().isOk())

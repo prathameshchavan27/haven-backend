@@ -1,6 +1,7 @@
 package com.haven.haven_backend.pooling.controller;
 
 import com.haven.haven_backend.common.enums.ApprovalStatus;
+import com.haven.haven_backend.common.enums.Gender;
 import com.haven.haven_backend.common.enums.PoolStatus;
 import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.common.exceptions.ForbiddenOperationException;
@@ -249,12 +250,13 @@ class PoolingControllersTest {
         void membersUsesPoolIdFromPath() throws Exception {
             UUID memberId = UUID.randomUUID();
             when(poolService.getPoolMembers(POOL_ID)).thenReturn(List.of(
-                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), "meera", ApprovalStatus.PENDING, 1)));
+                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), "meera", Gender.FEMALE, ApprovalStatus.PENDING, 1)));
 
             mvc.perform(get("/v1/pools/{id}/members", POOL_ID))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[0].externalId").value(memberId.toString()))
                     .andExpect(jsonPath("$[0].username").value("meera"))
+                    .andExpect(jsonPath("$[0].gender").value("FEMALE"))
                     .andExpect(jsonPath("$[0].approvalStatus").value("PENDING"));
         }
 
@@ -262,7 +264,7 @@ class PoolingControllersTest {
         void myMembershipReturnsMemberIdNeededForCancel() throws Exception {
             UUID memberId = UUID.randomUUID();
             when(poolService.getMyMembership(POOL_ID)).thenReturn(
-                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), "meera", ApprovalStatus.CONFIRMED, 2));
+                    new PoolMemberResponse(memberId, POOL_ID, UUID.randomUUID(), "meera", Gender.FEMALE, ApprovalStatus.CONFIRMED, 2));
 
             mvc.perform(get("/v1/pools/{id}/members/me", POOL_ID))
                     .andExpect(status().isOk())

@@ -297,21 +297,24 @@ public class PoolServiceImpl implements PoolService {
 
         // Anyone can see who is travelling; only the owner also sees pending, rejected and cancelled requests.
         var auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isOwner = auth != null && auth.getPrincipal() instanceof User user
-                && user.getExternalId().equals(pool.getOwnerId());
+        User viewer = auth != null && auth.getPrincipal() instanceof User user ? user : null;
+        boolean isOwner = viewer != null && viewer.getExternalId().equals(pool.getOwnerId());
 
         List<PoolMember> members = poolMemberRepository.findByPoolId(pool.getId()).stream()
                 .filter(member -> isOwner || member.getApprovalStatus() == ApprovalStatus.CONFIRMED)
                 .toList();
 
         // One query for all passengers instead of one per member
-        Map<UUID, String> usernames = userRepository
+        Map<UUID, User> passengers = userRepository
                 .findAllByExternalIdIn(members.stream().map(PoolMember::getPassengerId).distinct().toList())
                 .stream()
-                .collect(Collectors.toMap(User::getExternalId, User::getUsername));
+                .collect(Collectors.toMap(User::getExternalId, Function.identity()));
 
+        // The list is public, so gender is only shown to logged-in users
+        boolean showGender = viewer != null;
         return members.stream()
-                .map(member -> toPoolMemberResponse(member, poolExternalId, usernames.get(member.getPassengerId())))
+                .map(member -> toPoolMemberResponse(
+                        member, poolExternalId, passengers.get(member.getPassengerId()), showGender))
                 .toList();
     }
 
@@ -327,15 +330,18 @@ public class PoolServiceImpl implements PoolService {
         PoolMember member = poolMemberRepository.findByPoolIdAndPassengerId(pool.getId(), user.getExternalId())
                 .orElseThrow(() -> new ResourceNotFoundException("POOL_MEMBER", poolExternalId));
 
-        return toPoolMemberResponse(member, poolExternalId, user.getUsername());
+        return toPoolMemberResponse(member, poolExternalId, user, true);
     }
 
-    private PoolMemberResponse toPoolMemberResponse(PoolMember member, UUID poolExternalId, String username) {
+    // passenger is null if the member's user account no longer exists
+    private PoolMemberResponse toPoolMemberResponse(
+            PoolMember member, UUID poolExternalId, User passenger, boolean showGender) {
         return new PoolMemberResponse(
                 member.getExternalId(),
                 poolExternalId,
                 member.getPassengerId(),
-                username,
+                passenger != null ? passenger.getUsername() : null,
+                passenger != null && showGender ? passenger.getGender() : null,
                 member.getApprovalStatus(),
                 member.getRequestedSeats()
         );

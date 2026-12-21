@@ -1,6 +1,7 @@
 package com.haven.haven_backend.pooling.service.impl;
 
 import com.haven.haven_backend.common.enums.ApprovalStatus;
+import com.haven.haven_backend.common.enums.Gender;
 import com.haven.haven_backend.common.enums.PoolStatus;
 import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.common.enums.VehicleCategory;
@@ -401,18 +402,20 @@ class PoolServiceImplTest {
             PoolMember cancelled = member(UUID.randomUUID(), ApprovalStatus.CANCELLED);
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
             when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(pending, cancelled));
+            User pendingUser = TestSecurity.user(2L, pending.getPassengerId());
+            pendingUser.setGender(Gender.FEMALE);
             when(userRepository.findAllByExternalIdIn(List.of(pending.getPassengerId(), cancelled.getPassengerId())))
-                    .thenReturn(List.of(
-                            TestSecurity.user(2L, pending.getPassengerId()),
-                            TestSecurity.user(3L, cancelled.getPassengerId())));
+                    .thenReturn(List.of(pendingUser, TestSecurity.user(3L, cancelled.getPassengerId())));
 
             List<PoolMemberResponse> members = poolService.getPoolMembers(poolExternalId);
 
             assertThat(members).extracting(PoolMemberResponse::externalId)
                     .containsExactly(pending.getExternalId(), cancelled.getExternalId());
             assertThat(members).extracting(PoolMemberResponse::username).containsExactly("user2", "user3");
+            assertThat(members).extracting(PoolMemberResponse::gender).containsExactly(Gender.FEMALE, null);
             assertThat(members.getFirst()).isEqualTo(new PoolMemberResponse(
-                    pending.getExternalId(), poolExternalId, pending.getPassengerId(), "user2", ApprovalStatus.PENDING, 2));
+                    pending.getExternalId(), poolExternalId, pending.getPassengerId(), "user2", Gender.FEMALE,
+                    ApprovalStatus.PENDING, 2));
         }
 
         @Test
@@ -424,7 +427,9 @@ class PoolServiceImplTest {
                     .thenReturn(List.of(member(UUID.randomUUID(), ApprovalStatus.PENDING)));
             when(userRepository.findAllByExternalIdIn(any())).thenReturn(List.of());
 
-            assertThat(poolService.getPoolMembers(poolExternalId).getFirst().username()).isNull();
+            PoolMemberResponse response = poolService.getPoolMembers(poolExternalId).getFirst();
+            assertThat(response.username()).isNull();
+            assertThat(response.gender()).isNull();
         }
 
         @Test
@@ -436,12 +441,14 @@ class PoolServiceImplTest {
                     confirmed,
                     member(UUID.randomUUID(), ApprovalStatus.REJECTED),
                     member(UUID.randomUUID(), ApprovalStatus.CANCELLED)));
+            User confirmedUser = TestSecurity.user(2L, confirmed.getPassengerId());
+            confirmedUser.setGender(Gender.MALE);
             when(userRepository.findAllByExternalIdIn(List.of(confirmed.getPassengerId())))
-                    .thenReturn(List.of(TestSecurity.user(2L, confirmed.getPassengerId())));
+                    .thenReturn(List.of(confirmedUser));
 
             assertThat(poolService.getPoolMembers(poolExternalId))
-                    .extracting(PoolMemberResponse::externalId, PoolMemberResponse::username)
-                    .containsExactly(tuple(confirmed.getExternalId(), "user2"));
+                    .extracting(PoolMemberResponse::externalId, PoolMemberResponse::username, PoolMemberResponse::gender)
+                    .containsExactly(tuple(confirmed.getExternalId(), "user2", Gender.MALE));
         }
 
         @Test
@@ -451,10 +458,15 @@ class PoolServiceImplTest {
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 2)));
             when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
                     member(UUID.randomUUID(), ApprovalStatus.PENDING), confirmed));
+            User confirmedUser = TestSecurity.user(2L, confirmed.getPassengerId());
+            confirmedUser.setGender(Gender.FEMALE);
+            when(userRepository.findAllByExternalIdIn(List.of(confirmed.getPassengerId())))
+                    .thenReturn(List.of(confirmedUser));
 
+            // Names are public, gender is hidden from visitors who aren't logged in
             assertThat(poolService.getPoolMembers(poolExternalId))
-                    .extracting(PoolMemberResponse::externalId)
-                    .containsExactly(confirmed.getExternalId());
+                    .extracting(PoolMemberResponse::externalId, PoolMemberResponse::username, PoolMemberResponse::gender)
+                    .containsExactly(tuple(confirmed.getExternalId(), "user2", null));
         }
 
         @Test
@@ -469,11 +481,13 @@ class PoolServiceImplTest {
         @Test
         void passengerFindsTheirOwnMembership() {
             PoolMember mine = member(userExternalId, ApprovalStatus.CONFIRMED);
+            user.setGender(Gender.NON_BINARY);
             when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 2)));
             when(poolMemberRepository.findByPoolIdAndPassengerId(10L, userExternalId)).thenReturn(Optional.of(mine));
 
             assertThat(poolService.getMyMembership(poolExternalId)).isEqualTo(new PoolMemberResponse(
-                    mine.getExternalId(), poolExternalId, userExternalId, "user1", ApprovalStatus.CONFIRMED, 2));
+                    mine.getExternalId(), poolExternalId, userExternalId, "user1", Gender.NON_BINARY,
+                    ApprovalStatus.CONFIRMED, 2));
         }
 
         @Test
