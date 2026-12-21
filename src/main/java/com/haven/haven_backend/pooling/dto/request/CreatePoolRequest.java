@@ -5,6 +5,7 @@ import com.haven.haven_backend.common.enums.VehicleCategory;
 import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -19,6 +20,7 @@ public record CreatePoolRequest(
         // transport
         String pickupLocation,
         UUID targetWaypointId,
+        @Size(max = 150) String targetDestinationName,
         VehicleCategory vehicleCategory,
         @Future LocalDateTime departureTime,
 

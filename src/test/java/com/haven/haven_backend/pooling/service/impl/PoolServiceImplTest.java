@@ -74,7 +74,8 @@ class PoolServiceImplTest {
     private final UUID hubExternalId = UUID.randomUUID();
     private final UUID waypointExternalId = UUID.randomUUID();
     private final PoolDetailsResponse details =
-            new TransportPoolDetailsResponse("Gate", UUID.randomUUID(), "Baga Beach", VehicleCategory.CAB, null);
+            new TransportPoolDetailsResponse(
+                    "Gate", UUID.randomUUID(), "Baga Beach", "Baga Beach", VehicleCategory.CAB, null);
 
     private User user;
 
@@ -113,7 +114,7 @@ class PoolServiceImplTest {
     private CreatePoolRequest createRequest(int capacity, Boolean creatorJoining) {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, hubExternalId, capacity, creatorJoining,
-                "Gate", waypointExternalId, VehicleCategory.CAB, null,
+                "Gate", waypointExternalId, null, VehicleCategory.CAB, null,
                 null, null, null
         );
     }

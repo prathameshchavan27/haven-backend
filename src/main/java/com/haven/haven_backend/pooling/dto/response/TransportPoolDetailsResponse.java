@@ -9,6 +9,7 @@ public record TransportPoolDetailsResponse(
         String customPickupLocation,
         UUID targetWaypointId,
         String targetWaypointName,
+        String targetDestinationName,
         VehicleCategory vehicleCategory,
         LocalDateTime departureTime
 ) implements PoolDetailsResponse {

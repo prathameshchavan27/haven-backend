@@ -31,6 +31,7 @@ public interface PoolMapper {
     @Mapping(target = "departureTime", source = "details.departureTime")
     @Mapping(target = "targetWaypointId", source = "waypoint.externalId")
     @Mapping(target = "targetWaypointName", source = "waypoint.locationName")
+    @Mapping(target = "targetDestinationName", source = "details.targetDestinationName")
     TransportPoolDetailsResponse toTransportDetailsResponse(
             TransportPoolDetails details,
             Waypoint waypoint

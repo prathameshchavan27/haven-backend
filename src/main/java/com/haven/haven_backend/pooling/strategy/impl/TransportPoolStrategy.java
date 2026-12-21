@@ -27,14 +27,26 @@ public class TransportPoolStrategy implements PoolStrategy {
 
     @Override
     public void createDetails(Pool pool, CreatePoolRequest request) {
-        Waypoint waypoint = waypointRepository.findByExternalId(request.targetWaypointId())
-                .orElseThrow(() -> new ResourceNotFoundException("WAYPOINT", request.targetWaypointId()));
+        // The waypoint is optional: a pool can go somewhere that isn't in an itinerary yet.
+        Waypoint waypoint = null;
+        if (request.targetWaypointId() != null) {
+            waypoint = waypointRepository.findByExternalId(request.targetWaypointId())
+                    .orElseThrow(() -> new ResourceNotFoundException("WAYPOINT", request.targetWaypointId()));
+        }
+
+        String destinationName = request.targetDestinationName() != null && !request.targetDestinationName().isBlank()
+                ? request.targetDestinationName().trim()
+                : waypoint != null ? waypoint.getLocationName() : null;
+        if (destinationName == null) {
+            throw new IllegalArgumentException("targetDestinationName is required when no targetWaypointId is given");
+        }
 
         TransportPoolDetails details = TransportPoolDetails.builder()
                 .poolId(pool.getId())
                 .customPickupLocation(request.pickupLocation())
                 .departureTime(request.departureTime())
-                .targetWaypointId(waypoint.getId())
+                .targetWaypointId(waypoint != null ? waypoint.getId() : null)
+                .targetDestinationName(destinationName)
                 .vehicleCategory(request.vehicleCategory())
                 .build();
 
@@ -49,8 +61,10 @@ public class TransportPoolStrategy implements PoolStrategy {
                 transportPoolDetailsRepository.findByPoolId(pool.getId())
                         .orElseThrow();
 
-        // The waypoint can be deleted from its itinerary later; show the pool without a destination instead of failing.
-        Waypoint waypoint = waypointRepository.findById(details.getTargetWaypointId()).orElse(null);
+        // No waypoint yet, or it was deleted from its itinerary: the destination name is still shown.
+        Waypoint waypoint = details.getTargetWaypointId() != null
+                ? waypointRepository.findById(details.getTargetWaypointId()).orElse(null)
+                : null;
 
         return poolMapper.toTransportDetailsResponse(details, waypoint);
     }
