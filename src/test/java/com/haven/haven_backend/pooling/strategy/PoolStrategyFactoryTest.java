@@ -13,9 +13,14 @@ import static org.mockito.Mockito.when;
 
 class PoolStrategyFactoryTest {
 
+    // Only getType() is used here, so the dependencies can be null
+    private static ActivityPoolStrategy activityStrategy() {
+        return new ActivityPoolStrategy(null, null, null);
+    }
+
     @Test
     void returnsStrategyRegisteredForType() {
-        ActivityPoolStrategy activity = new ActivityPoolStrategy();
+        ActivityPoolStrategy activity = activityStrategy();
         PoolStrategy transport = mock(PoolStrategy.class);
         when(transport.getType()).thenReturn(PoolType.TRANSPORT);
 
@@ -27,7 +32,7 @@ class PoolStrategyFactoryTest {
 
     @Test
     void throwsForUnregisteredType() {
-        PoolStrategyFactory factory = new PoolStrategyFactory(List.of(new ActivityPoolStrategy()));
+        PoolStrategyFactory factory = new PoolStrategyFactory(List.of(activityStrategy()));
 
         assertThatThrownBy(() -> factory.getStrategy(PoolType.TRANSPORT))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -37,16 +42,7 @@ class PoolStrategyFactoryTest {
     @Test
     void failsFastWhenTwoStrategiesClaimTheSameType() {
         assertThatThrownBy(() -> new PoolStrategyFactory(
-                List.of(new ActivityPoolStrategy(), new ActivityPoolStrategy())))
+                List.of(activityStrategy(), activityStrategy())))
                 .isInstanceOf(IllegalStateException.class);
-    }
-
-    @Test
-    void activityStrategyIsAStubForNow() {
-        ActivityPoolStrategy activity = new ActivityPoolStrategy();
-
-        activity.createDetails(null, null);
-
-        assertThat(activity.getDetailsResponse(null)).isNull();
     }
 }

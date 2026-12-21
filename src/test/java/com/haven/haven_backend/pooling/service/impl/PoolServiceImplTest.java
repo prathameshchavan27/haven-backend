@@ -114,8 +114,8 @@ class PoolServiceImplTest {
     private CreatePoolRequest createRequest(int capacity, Boolean creatorJoining) {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, hubExternalId, capacity, creatorJoining,
-                "Gate", waypointExternalId, null, VehicleCategory.CAB, null,
-                null, null, null
+                waypointExternalId, "Gate", null, VehicleCategory.CAB, null,
+                null, null, null, null, null, null, null
         );
     }
 
