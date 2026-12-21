@@ -56,8 +56,8 @@ class TransportPoolStrategyTest {
     private CreatePoolRequest request(UUID waypointId, String destinationName, LocalDateTime departure) {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, UUID.randomUUID(), 4, true,
-                "Main gate", waypointId, destinationName, VehicleCategory.CAB, departure,
-                null, null, null
+                waypointId, "Main gate", destinationName, VehicleCategory.CAB, departure,
+                null, null, null, null, null, null, null
         );
     }
 

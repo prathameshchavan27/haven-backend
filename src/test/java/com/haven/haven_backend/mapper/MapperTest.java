@@ -18,8 +18,10 @@ import com.haven.haven_backend.itinerary.mapper.ItineraryMapperImpl;
 import com.haven.haven_backend.masterdata.entity.Country;
 import com.haven.haven_backend.masterdata.entity.State;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.response.ActivityPoolDetailsResponse;
 import com.haven.haven_backend.pooling.dto.response.HostelResponse;
 import com.haven.haven_backend.pooling.dto.response.TransportPoolDetailsResponse;
+import com.haven.haven_backend.pooling.entity.ActivityPoolDetails;
 import com.haven.haven_backend.pooling.entity.HostelHub;
 import com.haven.haven_backend.pooling.entity.Pool;
 import com.haven.haven_backend.pooling.entity.TransportPoolDetails;
@@ -29,6 +31,7 @@ import com.haven.haven_backend.support.TestSecurity;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -70,7 +73,8 @@ class MapperTest {
 
         private final LocalDateTime departure = LocalDateTime.of(2026, 12, 20, 9, 0);
         private final CreatePoolRequest request = new CreatePoolRequest(
-                PoolType.TRANSPORT, UUID.randomUUID(), 4, true, "Gate", UUID.randomUUID(), "Anjuna", VehicleCategory.SCOOTER, departure, null, null, null);
+                PoolType.TRANSPORT, UUID.randomUUID(), 4, true, UUID.randomUUID(), "Gate", "Anjuna", VehicleCategory.SCOOTER,
+                departure, null, null, null, null, null, null, null);
 
         @Test
         void mapsTransportDetailsWithWaypointUuidAndName() {
@@ -98,6 +102,33 @@ class MapperTest {
             assertThat(response.targetWaypointName()).isNull();
             assertThat(response.targetDestinationName()).isEqualTo("Badrinath");
             assertThat(mapper.toTransportDetailsResponse(null, null)).isNull();
+        }
+
+        @Test
+        void mapsActivityDetailsWithWaypoint() {
+            UUID waypointId = UUID.randomUUID();
+            LocalDateTime start = LocalDateTime.of(2026, 12, 22, 7, 0);
+            ActivityPoolDetails details = ActivityPoolDetails.builder()
+                    .activityName("Rafting").targetWaypointId(10L).meetingPoint("Hostel lobby")
+                    .activityTime(start).durationMinutes(180).pricePerPerson(new BigDecimal("1500.00"))
+                    .description("Bring a change of clothes").bookingUrl("https://example.com/rafting").build();
+            Waypoint waypoint = Waypoint.builder().id(10L).externalId(waypointId).locationName("Shivpuri").build();
+
+            assertThat(mapper.toActivityDetailsResponse(details, waypoint)).isEqualTo(new ActivityPoolDetailsResponse(
+                    "Rafting", waypointId, "Shivpuri", "Hostel lobby", start, 180, new BigDecimal("1500.00"),
+                    "Bring a change of clothes", "https://example.com/rafting"));
+        }
+
+        @Test
+        void mapsActivityDetailsWithoutWaypoint() {
+            ActivityPoolDetails details = ActivityPoolDetails.builder().activityName("Sunset trek").build();
+
+            ActivityPoolDetailsResponse response = mapper.toActivityDetailsResponse(details, null);
+
+            assertThat(response.activityName()).isEqualTo("Sunset trek");
+            assertThat(response.targetWaypointId()).isNull();
+            assertThat(response.targetWaypointName()).isNull();
+            assertThat(mapper.toActivityDetailsResponse(null, null)).isNull();
         }
 
         @Test

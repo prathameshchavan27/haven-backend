@@ -140,6 +140,41 @@ class PoolingControllersTest {
         }
 
         @Test
+        void activityBookingUrlMustBeHttpLink() throws Exception {
+            mvc.perform(post("/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"type\":\"ACTIVITY\",\"capacity\":4,\"bookingUrl\":\"javascript:alert(1)\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("bookingUrl"));
+            verifyNoInteractions(poolService);
+        }
+
+        @Test
+        void negativeActivityPriceIs400() throws Exception {
+            mvc.perform(post("/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"type\":\"ACTIVITY\",\"capacity\":4,\"pricePerPerson\":-1}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("pricePerPerson"));
+            verifyNoInteractions(poolService);
+        }
+
+        @Test
+        void activityPoolIsAccepted() throws Exception {
+            when(poolService.createPool(any())).thenReturn(poolResponse());
+
+            mvc.perform(post("/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"type\":\"ACTIVITY\",\"capacity\":6,\"activityName\":\"Rafting\","
+                                    + "\"activityTime\":\"" + LocalDateTime.now().plusDays(1).withNano(0) + "\","
+                                    + "\"durationMinutes\":180,\"pricePerPerson\":1500,"
+                                    + "\"bookingUrl\":\"https://example.com/rafting\"}"))
+                    .andExpect(status().isCreated());
+            verify(poolService).createPool(argThat(r -> "Rafting".equals(r.activityName())
+                    && r.durationMinutes() == 180));
+        }
+
+        @Test
         void getReturnsPool() throws Exception {
             when(poolService.getPool(POOL_ID)).thenReturn(poolResponse());
 
