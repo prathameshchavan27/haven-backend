@@ -50,11 +50,21 @@ class TransportPoolStrategyTest {
     private final Waypoint waypoint = Waypoint.builder().id(9L).externalId(waypointExternalId).locationName("Baga Beach").build();
 
     private CreatePoolRequest request(LocalDateTime departure) {
+        return request(waypointExternalId, null, departure);
+    }
+
+    private CreatePoolRequest request(UUID waypointId, String destinationName, LocalDateTime departure) {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, UUID.randomUUID(), 4, true,
-                "Main gate", waypointExternalId, VehicleCategory.CAB, departure,
+                "Main gate", waypointId, destinationName, VehicleCategory.CAB, departure,
                 null, null, null
         );
+    }
+
+    private TransportPoolDetails savedDetails() {
+        ArgumentCaptor<TransportPoolDetails> saved = ArgumentCaptor.forClass(TransportPoolDetails.class);
+        verify(repository).save(saved.capture());
+        return saved.getValue();
     }
 
     @Test
@@ -76,6 +86,39 @@ class TransportPoolStrategyTest {
         assertThat(saved.getValue().getTargetWaypointId()).isEqualTo(9L);
         assertThat(saved.getValue().getVehicleCategory()).isEqualTo(VehicleCategory.CAB);
         assertThat(saved.getValue().getDepartureTime()).isEqualTo(departure);
+        // No name given, so the waypoint's name is stored
+        assertThat(saved.getValue().getTargetDestinationName()).isEqualTo("Baga Beach");
+    }
+
+    @Test
+    void createDetailsKeepsGivenNameWithWaypoint() {
+        when(waypointRepository.findByExternalId(waypointExternalId)).thenReturn(Optional.of(waypoint));
+
+        strategy.createDetails(pool, request(waypointExternalId, "  Baga  ", null));
+
+        TransportPoolDetails saved = savedDetails();
+        assertThat(saved.getTargetWaypointId()).isEqualTo(9L);
+        assertThat(saved.getTargetDestinationName()).isEqualTo("Baga");
+    }
+
+    @Test
+    void createDetailsWithoutWaypointUsesDestinationName() {
+        strategy.createDetails(pool, request(null, "Badrinath", null));
+
+        TransportPoolDetails saved = savedDetails();
+        assertThat(saved.getTargetWaypointId()).isNull();
+        assertThat(saved.getTargetDestinationName()).isEqualTo("Badrinath");
+        verify(waypointRepository, never()).findByExternalId(any());
+    }
+
+    @Test
+    void createDetailsWithoutWaypointOrNameIsRejected() {
+        assertThatThrownBy(() -> strategy.createDetails(pool, request(null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("targetDestinationName is required when no targetWaypointId is given");
+        assertThatThrownBy(() -> strategy.createDetails(pool, request(null, "   ", null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -92,7 +135,7 @@ class TransportPoolStrategyTest {
     void getDetailsResponseIncludesWaypoint() {
         TransportPoolDetails details = TransportPoolDetails.builder().poolId(42L).targetWaypointId(9L).build();
         TransportPoolDetailsResponse response = new TransportPoolDetailsResponse(
-                "Main gate", waypointExternalId, "Baga Beach", VehicleCategory.CAB, null);
+                "Main gate", waypointExternalId, "Baga Beach", "Baga Beach", VehicleCategory.CAB, null);
         when(repository.findByPoolId(42L)).thenReturn(Optional.of(details));
         when(waypointRepository.findById(9L)).thenReturn(Optional.of(waypoint));
         when(poolMapper.toTransportDetailsResponse(details, waypoint)).thenReturn(response);
@@ -108,6 +151,17 @@ class TransportPoolStrategyTest {
 
         strategy.getDetailsResponse(pool);
 
+        verify(poolMapper).toTransportDetailsResponse(details, null);
+    }
+
+    @Test
+    void getDetailsResponseWithoutWaypointSkipsLookup() {
+        TransportPoolDetails details = TransportPoolDetails.builder().poolId(42L).targetDestinationName("Badrinath").build();
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(details));
+
+        strategy.getDetailsResponse(pool);
+
+        verify(waypointRepository, never()).findById(any());
         verify(poolMapper).toTransportDetailsResponse(details, null);
     }
 

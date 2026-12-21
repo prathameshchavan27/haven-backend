@@ -25,8 +25,13 @@ public class TransportPoolDetails extends BaseEntity {
     @Column(name = "custom_pickup_location", length = 150)
     private String customPickupLocation;
 
-    @Column(name = "target_waypoint_id", nullable = false)
+    // Null when the destination isn't in an itinerary yet
+    @Column(name = "target_waypoint_id")
     private Long targetWaypointId;
+
+    // Always set, so the pool can be shown without loading (or having) a waypoint
+    @Column(name = "target_destination_name", nullable = false, length = 150)
+    private String targetDestinationName;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "vehicle_category", nullable = false, length = 30)

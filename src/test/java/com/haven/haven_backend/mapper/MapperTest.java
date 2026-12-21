@@ -70,30 +70,33 @@ class MapperTest {
 
         private final LocalDateTime departure = LocalDateTime.of(2026, 12, 20, 9, 0);
         private final CreatePoolRequest request = new CreatePoolRequest(
-                PoolType.TRANSPORT, UUID.randomUUID(), 4, true, "Gate", UUID.randomUUID(), VehicleCategory.SCOOTER, departure, null, null, null);
+                PoolType.TRANSPORT, UUID.randomUUID(), 4, true, "Gate", UUID.randomUUID(), "Anjuna", VehicleCategory.SCOOTER, departure, null, null, null);
 
         @Test
         void mapsTransportDetailsWithWaypointUuidAndName() {
             UUID waypointId = UUID.randomUUID();
             TransportPoolDetails details = TransportPoolDetails.builder()
-                    .customPickupLocation("Gate").targetWaypointId(9L)
+                    .customPickupLocation("Gate").targetWaypointId(9L).targetDestinationName("Baga")
                     .vehicleCategory(VehicleCategory.CAB).departureTime(departure).build();
             Waypoint waypoint = Waypoint.builder().id(9L).externalId(waypointId).locationName("Baga Beach").build();
 
             assertThat(mapper.toTransportDetailsResponse(details, waypoint)).isEqualTo(
-                    new TransportPoolDetailsResponse("Gate", waypointId, "Baga Beach", VehicleCategory.CAB, departure));
+                    new TransportPoolDetailsResponse(
+                            "Gate", waypointId, "Baga Beach", "Baga", VehicleCategory.CAB, departure));
         }
 
         @Test
         void missingWaypointLeavesDestinationEmpty() {
             TransportPoolDetails details = TransportPoolDetails.builder()
-                    .customPickupLocation("Gate").vehicleCategory(VehicleCategory.CAB).build();
+                    .customPickupLocation("Gate").targetDestinationName("Badrinath")
+                    .vehicleCategory(VehicleCategory.CAB).build();
 
             TransportPoolDetailsResponse response = mapper.toTransportDetailsResponse(details, null);
 
             assertThat(response.customPickupLocation()).isEqualTo("Gate");
             assertThat(response.targetWaypointId()).isNull();
             assertThat(response.targetWaypointName()).isNull();
+            assertThat(response.targetDestinationName()).isEqualTo("Badrinath");
             assertThat(mapper.toTransportDetailsResponse(null, null)).isNull();
         }
 
@@ -115,6 +118,7 @@ class MapperTest {
             assertThat(details.getDepartureTime()).isEqualTo(departure);
             assertThat(details.getPoolId()).isNull();
             assertThat(details.getTargetWaypointId()).isNull();
+            assertThat(details.getTargetDestinationName()).isEqualTo("Anjuna");
             assertThat(mapper.toTransportDetails(null)).isNull();
         }
     }
