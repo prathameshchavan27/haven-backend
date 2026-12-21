@@ -5,6 +5,7 @@ import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.itinerary.entity.Waypoint;
 import com.haven.haven_backend.itinerary.repository.WaypointRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.request.UpdatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
 import com.haven.haven_backend.pooling.entity.Pool;
 import com.haven.haven_backend.pooling.entity.TransportPoolDetails;
@@ -67,5 +68,34 @@ public class TransportPoolStrategy implements PoolStrategy {
                 : null;
 
         return poolMapper.toTransportDetailsResponse(details, waypoint);
+    }
+
+    @Override
+    public void updateDetails(Pool pool, UpdatePoolRequest request) {
+        if (request.hasActivityFields()) {
+            throw new IllegalArgumentException("Activity fields can't be set on a TRANSPORT pool");
+        }
+        if (!request.hasTransportFields()) {
+            return;
+        }
+
+        TransportPoolDetails details = transportPoolDetailsRepository.findByPoolId(pool.getId())
+                .orElseThrow(() -> new IllegalStateException("This pool has no transport details to update."));
+
+        if (request.targetDestinationName() != null) {
+            if (request.targetDestinationName().isBlank()) {
+                throw new IllegalArgumentException("targetDestinationName can't be blank");
+            }
+            details.setTargetDestinationName(request.targetDestinationName().trim());
+        }
+        if (request.pickupLocation() != null) {
+            details.setCustomPickupLocation(request.pickupLocation().isBlank() ? null : request.pickupLocation().trim());
+        }
+        if (request.vehicleCategory() != null) {
+            details.setVehicleCategory(request.vehicleCategory());
+        }
+        if (request.departureTime() != null) {
+            details.setDepartureTime(request.departureTime());
+        }
     }
 }
