@@ -48,9 +48,18 @@ public class ActivityPoolStrategy implements PoolStrategy {
             throw new IllegalArgumentException("activityName is required when no targetWaypointId is given");
         }
 
+        String location = trimToNull(request.location());
+        if (location == null && waypoint != null) {
+            location = waypoint.getLocationName();
+        }
+        if (location == null) {
+            throw new IllegalArgumentException("location is required when no targetWaypointId is given");
+        }
+
         ActivityPoolDetails details = ActivityPoolDetails.builder()
                 .poolId(pool.getId())
                 .activityName(activityName)
+                .location(location)
                 .targetWaypointId(waypoint != null ? waypoint.getId() : null)
                 .meetingPoint(trimToNull(request.meetingPoint()))
                 .activityTime(request.activityTime())
@@ -96,6 +105,13 @@ public class ActivityPoolStrategy implements PoolStrategy {
                 throw new IllegalArgumentException("activityName can't be blank");
             }
             details.setActivityName(activityName);
+        }
+        if (request.location() != null) {
+            String location = trimToNull(request.location());
+            if (location == null) {
+                throw new IllegalArgumentException("location can't be blank");
+            }
+            details.setLocation(location);
         }
         if (request.meetingPoint() != null) {
             details.setMeetingPoint(trimToNull(request.meetingPoint()));

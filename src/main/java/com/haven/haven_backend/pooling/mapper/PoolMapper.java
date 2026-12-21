@@ -40,6 +40,7 @@ public interface PoolMapper {
     );
 
     @Mapping(target = "activityName", source = "details.activityName")
+    @Mapping(target = "location", source = "details.location")
     @Mapping(target = "meetingPoint", source = "details.meetingPoint")
     @Mapping(target = "activityTime", source = "details.activityTime")
     @Mapping(target = "durationMinutes", source = "details.durationMinutes")

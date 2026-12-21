@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 /**
  * Partial update: a null field is left unchanged. An empty string clears an optional text field
  * (pickupLocation, meetingPoint, description, bookingUrl). The pool type, hostel and waypoint can't change.
+ * The destination, activity name and location can only change until someone else has requested to join.
  */
 public record UpdatePoolRequest(
         @Min(1) Integer capacity,
@@ -25,6 +26,7 @@ public record UpdatePoolRequest(
 
         // activity
         @Size(max = 150) String activityName,
+        @Size(max = 150) String location,
         @Size(max = 150) String meetingPoint,
         @Future LocalDateTime activityTime,
         @Min(1) Integer durationMinutes,
@@ -37,7 +39,7 @@ public record UpdatePoolRequest(
     }
 
     public boolean hasActivityFields() {
-        return activityName != null || meetingPoint != null || activityTime != null || durationMinutes != null
+        return activityName != null || location != null || meetingPoint != null || activityTime != null || durationMinutes != null
                 || pricePerPerson != null || description != null || bookingUrl != null;
     }
 }

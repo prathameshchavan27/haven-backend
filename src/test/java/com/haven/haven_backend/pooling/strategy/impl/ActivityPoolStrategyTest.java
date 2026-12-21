@@ -51,10 +51,14 @@ class ActivityPoolStrategyTest {
     private final LocalDateTime start = LocalDateTime.of(2026, 12, 22, 7, 0);
 
     private CreatePoolRequest request(UUID waypointId, String activityName, LocalDateTime activityTime) {
+        return request(waypointId, activityName, null, activityTime);
+    }
+
+    private CreatePoolRequest request(UUID waypointId, String activityName, String location, LocalDateTime activityTime) {
         return new CreatePoolRequest(
                 PoolType.ACTIVITY, UUID.randomUUID(), 6, true,
                 waypointId, null, null, null, null,
-                activityName, "  Hostel lobby ", activityTime, 180, new BigDecimal("1500"),
+                activityName, location, "  Hostel lobby ", activityTime, 180, new BigDecimal("1500"),
                 "Bring a change of clothes", "https://example.com/rafting"
         );
     }
@@ -79,6 +83,8 @@ class ActivityPoolStrategyTest {
         ActivityPoolDetails saved = savedDetails();
         assertThat(saved.getPoolId()).isEqualTo(42L);
         assertThat(saved.getActivityName()).isEqualTo("Rafting");
+        // No location given, so the waypoint's name is stored
+        assertThat(saved.getLocation()).isEqualTo("Shivpuri");
         assertThat(saved.getTargetWaypointId()).isEqualTo(9L);
         assertThat(saved.getMeetingPoint()).isEqualTo("Hostel lobby");
         assertThat(saved.getActivityTime()).isEqualTo(start);
@@ -98,11 +104,21 @@ class ActivityPoolStrategyTest {
     }
 
     @Test
-    void createDetailsWithoutWaypointUsesGivenName() {
-        strategy.createDetails(pool, request(null, "Sunset trek", start));
+    void createDetailsKeepsGivenLocationWithWaypoint() {
+        when(waypointRepository.findByExternalId(waypointExternalId)).thenReturn(Optional.of(waypoint));
+
+        strategy.createDetails(pool, request(waypointExternalId, "Rafting", " Brahmpuri ", start));
+
+        assertThat(savedDetails().getLocation()).isEqualTo("Brahmpuri");
+    }
+
+    @Test
+    void createDetailsWithoutWaypointUsesGivenNameAndLocation() {
+        strategy.createDetails(pool, request(null, "Sunset trek", "Kunjapuri", start));
 
         ActivityPoolDetails saved = savedDetails();
         assertThat(saved.getActivityName()).isEqualTo("Sunset trek");
+        assertThat(saved.getLocation()).isEqualTo("Kunjapuri");
         assertThat(saved.getTargetWaypointId()).isNull();
         verify(waypointRepository, never()).findByExternalId(any());
     }
@@ -112,6 +128,14 @@ class ActivityPoolStrategyTest {
         assertThatThrownBy(() -> strategy.createDetails(pool, request(null, null, start)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("activityName is required when no targetWaypointId is given");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void createDetailsWithoutWaypointOrLocationIsRejected() {
+        assertThatThrownBy(() -> strategy.createDetails(pool, request(null, "Sunset trek", " ", start)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("location is required when no targetWaypointId is given");
         verify(repository, never()).save(any());
     }
 
@@ -137,7 +161,7 @@ class ActivityPoolStrategyTest {
     void getDetailsResponseIncludesWaypoint() {
         ActivityPoolDetails details = ActivityPoolDetails.builder().poolId(42L).targetWaypointId(9L).build();
         ActivityPoolDetailsResponse response = new ActivityPoolDetailsResponse(
-                "Rafting", waypointExternalId, "Shivpuri", null, start, null, null, null, null);
+                "Rafting", "Shivpuri", waypointExternalId, "Shivpuri", null, start, null, null, null, null);
         when(repository.findByPoolId(42L)).thenReturn(Optional.of(details));
         when(waypointRepository.findById(9L)).thenReturn(Optional.of(waypoint));
         when(poolMapper.toActivityDetailsResponse(details, waypoint)).thenReturn(response);
@@ -173,9 +197,10 @@ class ActivityPoolStrategyTest {
 
         strategy.updateDetails(pool, new UpdatePoolRequest(
                 null, null, null, null, null,
-                " River rafting ", "", later, 120, new BigDecimal("1200"), " Bring water ", ""));
+                " River rafting ", " Brahmpuri ", "", later, 120, new BigDecimal("1200"), " Bring water ", ""));
 
         assertThat(details.getActivityName()).isEqualTo("River rafting");
+        assertThat(details.getLocation()).isEqualTo("Brahmpuri");
         assertThat(details.getMeetingPoint()).isNull();
         assertThat(details.getActivityTime()).isEqualTo(later);
         assertThat(details.getDurationMinutes()).isEqualTo(120);
@@ -189,15 +214,25 @@ class ActivityPoolStrategyTest {
         when(repository.findByPoolId(42L)).thenReturn(Optional.of(ActivityPoolDetails.builder().build()));
 
         assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
-                null, null, null, null, null, " ", null, null, null, null, null, null)))
+                null, null, null, null, null, " ", null, null, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("activityName can't be blank");
     }
 
     @Test
+    void updateDetailsRejectsBlankLocation() {
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(ActivityPoolDetails.builder().build()));
+
+        assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
+                null, null, null, null, null, null, "", null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("location can't be blank");
+    }
+
+    @Test
     void updateDetailsRejectsTransportFields() {
         assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
-                null, "Gate", null, null, null, null, null, null, null, null, null, null)))
+                null, "Gate", null, null, null, null, null, null, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Transport fields can't be set on an ACTIVITY pool");
         verify(repository, never()).findByPoolId(any());
@@ -208,7 +243,7 @@ class ActivityPoolStrategyTest {
         when(repository.findByPoolId(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
-                null, null, null, null, null, null, "Lobby", null, null, null, null, null)))
+                null, null, null, null, null, null, null, "Lobby", null, null, null, null, null)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("This pool has no activity details to update.");
     }

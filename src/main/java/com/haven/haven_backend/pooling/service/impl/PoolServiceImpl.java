@@ -159,13 +159,16 @@ public class PoolServiceImpl implements PoolService {
             throw new IllegalStateException("Only open or locked pools can be edited.");
         }
 
-        // People asked to join for this destination or activity, so it can't be renamed under them.
-        // The other type's name field is rejected by the strategy instead.
-        boolean renames = pool.getType() == PoolType.TRANSPORT
+        // People asked to join for this destination or activity, so it can't change under them.
+        // The other type's fields are rejected by the strategy instead.
+        boolean isTransport = pool.getType() == PoolType.TRANSPORT;
+        boolean changesWhatOrWhere = isTransport
                 ? request.targetDestinationName() != null
-                : request.activityName() != null;
-        if (renames && hasOtherActiveMembers(pool)) {
-            throw new IllegalStateException("The destination can't be renamed once someone has requested to join.");
+                : request.activityName() != null || request.location() != null;
+        if (changesWhatOrWhere && hasOtherActiveMembers(pool)) {
+            throw new IllegalStateException(isTransport
+                    ? "The destination can't be changed once someone has requested to join."
+                    : "The activity name and location can't be changed once someone has requested to join.");
         }
 
         if (request.capacity() != null && !request.capacity().equals(pool.getCapacity())) {

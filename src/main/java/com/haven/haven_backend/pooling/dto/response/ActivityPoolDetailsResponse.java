@@ -6,6 +6,7 @@ import java.util.UUID;
 
 public record ActivityPoolDetailsResponse(
         String activityName,
+        String location,
         UUID targetWaypointId,
         String targetWaypointName,
         String meetingPoint,
