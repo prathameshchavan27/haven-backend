@@ -26,6 +26,10 @@ public class ActivityPoolDetails extends BaseEntity {
     @Column(name = "activity_name", nullable = false, length = 150)
     private String activityName;
 
+    // Where the activity happens; the waypoint's name when one is linked and no location is given
+    @Column(name = "location", nullable = false, length = 150)
+    private String location;
+
     // Null when the activity isn't in an itinerary
     @Column(name = "target_waypoint_id")
     private Long targetWaypointId;

@@ -74,7 +74,7 @@ class MapperTest {
         private final LocalDateTime departure = LocalDateTime.of(2026, 12, 20, 9, 0);
         private final CreatePoolRequest request = new CreatePoolRequest(
                 PoolType.TRANSPORT, UUID.randomUUID(), 4, true, UUID.randomUUID(), "Gate", "Anjuna", VehicleCategory.SCOOTER,
-                departure, null, null, null, null, null, null, null);
+                departure, null, null, null, null, null, null, null, null);
 
         @Test
         void mapsTransportDetailsWithWaypointUuidAndName() {
@@ -109,23 +109,24 @@ class MapperTest {
             UUID waypointId = UUID.randomUUID();
             LocalDateTime start = LocalDateTime.of(2026, 12, 22, 7, 0);
             ActivityPoolDetails details = ActivityPoolDetails.builder()
-                    .activityName("Rafting").targetWaypointId(10L).meetingPoint("Hostel lobby")
+                    .activityName("Rafting").location("Shivpuri").targetWaypointId(10L).meetingPoint("Hostel lobby")
                     .activityTime(start).durationMinutes(180).pricePerPerson(new BigDecimal("1500.00"))
                     .description("Bring a change of clothes").bookingUrl("https://example.com/rafting").build();
             Waypoint waypoint = Waypoint.builder().id(10L).externalId(waypointId).locationName("Shivpuri").build();
 
             assertThat(mapper.toActivityDetailsResponse(details, waypoint)).isEqualTo(new ActivityPoolDetailsResponse(
-                    "Rafting", waypointId, "Shivpuri", "Hostel lobby", start, 180, new BigDecimal("1500.00"),
+                    "Rafting", "Shivpuri", waypointId, "Shivpuri", "Hostel lobby", start, 180, new BigDecimal("1500.00"),
                     "Bring a change of clothes", "https://example.com/rafting"));
         }
 
         @Test
         void mapsActivityDetailsWithoutWaypoint() {
-            ActivityPoolDetails details = ActivityPoolDetails.builder().activityName("Sunset trek").build();
+            ActivityPoolDetails details = ActivityPoolDetails.builder().activityName("Sunset trek").location("Kunjapuri").build();
 
             ActivityPoolDetailsResponse response = mapper.toActivityDetailsResponse(details, null);
 
             assertThat(response.activityName()).isEqualTo("Sunset trek");
+            assertThat(response.location()).isEqualTo("Kunjapuri");
             assertThat(response.targetWaypointId()).isNull();
             assertThat(response.targetWaypointName()).isNull();
             assertThat(mapper.toActivityDetailsResponse(null, null)).isNull();

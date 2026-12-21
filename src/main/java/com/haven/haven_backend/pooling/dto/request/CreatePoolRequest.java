@@ -30,6 +30,7 @@ public record CreatePoolRequest(
 
         // activity
         @Size(max = 150) String activityName,
+        @Size(max = 150) String location,
         @Size(max = 150) String meetingPoint,
         @Future LocalDateTime activityTime,
         @Min(1) Integer durationMinutes,

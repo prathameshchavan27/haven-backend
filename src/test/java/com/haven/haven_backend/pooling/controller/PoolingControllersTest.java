@@ -175,6 +175,40 @@ class PoolingControllersTest {
         }
 
         @Test
+        void patchUpdatesPool() throws Exception {
+            when(poolService.updatePool(any(), any())).thenReturn(poolResponse());
+
+            mvc.perform(patch("/v1/pools/{id}", POOL_ID)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"capacity\":5,\"pickupLocation\":\"Gate\",\"bookingUrl\":\"\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.externalId").value(POOL_ID.toString()));
+            verify(poolService).updatePool(eq(POOL_ID), argThat(r -> r.capacity() == 5
+                    && "Gate".equals(r.pickupLocation()) && "".equals(r.bookingUrl())));
+        }
+
+        @Test
+        void patchWithPastDepartureIs400() throws Exception {
+            mvc.perform(patch("/v1/pools/{id}", POOL_ID)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"departureTime\":\"2020-01-01T10:00:00\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("departureTime"));
+            verifyNoInteractions(poolService);
+        }
+
+        @Test
+        void patchCapacityBelowFilledIs409() throws Exception {
+            when(poolService.updatePool(any(), any()))
+                    .thenThrow(new IllegalStateException("Capacity can't be below the 2 seats already taken."));
+
+            mvc.perform(patch("/v1/pools/{id}", POOL_ID)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"capacity\":1}"))
+                    .andExpect(status().isConflict());
+        }
+
+        @Test
         void getReturnsPool() throws Exception {
             when(poolService.getPool(POOL_ID)).thenReturn(poolResponse());
 

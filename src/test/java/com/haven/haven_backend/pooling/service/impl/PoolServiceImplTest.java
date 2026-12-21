@@ -11,6 +11,7 @@ import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.identity.entity.User;
 import com.haven.haven_backend.identity.repository.UserRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.request.UpdatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolMemberResponse;
@@ -119,7 +120,7 @@ class PoolServiceImplTest {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, hostelHubId, capacity, creatorJoining,
                 waypointExternalId, "Gate", null, VehicleCategory.CAB, null,
-                null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null
         );
     }
 
@@ -655,6 +656,173 @@ class PoolServiceImplTest {
             assertThatThrownBy(() -> poolService.cancel(poolExternalId))
                     .isInstanceOf(InvalidStateTransitionException.class);
             verify(poolMemberRepository, never()).findByPoolId(any());
+        }
+    }
+
+    @Nested
+    class UpdatePool {
+
+        private Pool ownedPool(PoolStatus status, int capacity, int filledSeats) {
+            Pool pool = openPool(capacity, filledSeats);
+            pool.setOwnerId(userExternalId);
+            pool.setStatus(status);
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(pool));
+            return pool;
+        }
+
+        private UpdatePoolRequest capacity(int capacity) {
+            return new UpdatePoolRequest(capacity, null, null, null, null, null, null, null, null, null, null, null, null);
+        }
+
+        private UpdatePoolRequest pickup(String pickupLocation) {
+            return new UpdatePoolRequest(null, pickupLocation, null, null, null, null, null, null, null, null, null, null, null);
+        }
+
+        private UpdatePoolRequest rename(String destination) {
+            return new UpdatePoolRequest(null, null, destination, null, null, null, null, null, null, null, null, null, null);
+        }
+
+        private PoolMember member(UUID passengerId, ApprovalStatus status) {
+            return PoolMember.builder().passengerId(passengerId).approvalStatus(status).requestedSeats(1).build();
+        }
+
+        @Test
+        void ownerRaisesCapacityAndDetailsAreUpdated() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 2);
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            UpdatePoolRequest request = capacity(6);
+
+            PoolResponse response = poolService.updatePool(poolExternalId, request);
+
+            assertThat(pool.getCapacity()).isEqualTo(6);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.OPEN);
+            assertThat(response.availableSeats()).isEqualTo(4);
+            verify(strategy).updateDetails(pool, request);
+        }
+
+        @Test
+        void loweringCapacityToFilledSeatsLocksPool() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 2);
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+
+            poolService.updatePool(poolExternalId, capacity(2));
+
+            assertThat(pool.getCapacity()).isEqualTo(2);
+            assertThat(pool.getStatus()).isEqualTo(PoolStatus.LOCKED);
+        }
+
+        @Test
+        void capacityBelowFilledSeatsIsRejected() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 2);
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, capacity(1)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Capacity can't be below the 2 seats already taken.");
+            assertThat(pool.getCapacity()).isEqualTo(4);
+            verify(strategy, never()).updateDetails(any(), any());
+        }
+
+        @Test
+        void capacityOfLockedPoolCantChange() {
+            ownedPool(PoolStatus.LOCKED, 4, 4);
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, capacity(6)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Capacity can only be changed while the pool is open.");
+        }
+
+        @Test
+        void lockedPoolCanStillEditDetails() {
+            Pool pool = ownedPool(PoolStatus.LOCKED, 4, 4);
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            UpdatePoolRequest request = pickup("Main gate");
+
+            poolService.updatePool(poolExternalId, request);
+
+            verify(strategy).updateDetails(pool, request);
+        }
+
+        @Test
+        void nonOwnerCantEdit() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.of(openPool(4, 1)));
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, pickup("Gate")))
+                    .isInstanceOf(ForbiddenOperationException.class)
+                    .hasMessage("Only the pool owner can edit the pool.");
+        }
+
+        @Test
+        void departedPoolCantBeEdited() {
+            ownedPool(PoolStatus.DEPARTED, 4, 4);
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, pickup("Gate")))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Only open or locked pools can be edited.");
+        }
+
+        @Test
+        void renameIsRejectedOnceSomeoneRequested() {
+            ownedPool(PoolStatus.OPEN, 4, 1);
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
+                    member(userExternalId, ApprovalStatus.CONFIRMED),
+                    member(UUID.randomUUID(), ApprovalStatus.PENDING)));
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, rename("Kedarnath")))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("The destination can't be changed once someone has requested to join.");
+            verify(strategy, never()).updateDetails(any(), any());
+        }
+
+        @Test
+        void renameIsAllowedWhenOnlyOwnerOrInactiveMembers() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 1);
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
+                    member(userExternalId, ApprovalStatus.CONFIRMED),
+                    member(UUID.randomUUID(), ApprovalStatus.REJECTED),
+                    member(UUID.randomUUID(), ApprovalStatus.CANCELLED)));
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            UpdatePoolRequest request = rename("Kedarnath");
+
+            poolService.updatePool(poolExternalId, request);
+
+            verify(strategy).updateDetails(pool, request);
+        }
+
+        @Test
+        void otherTypesNameSkipsRenameCheckSoStrategyCanRejectIt() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 1);
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+            UpdatePoolRequest request = new UpdatePoolRequest(
+                    null, null, null, null, null, "Rafting", null, null, null, null, null, null, null);
+
+            poolService.updatePool(poolExternalId, request);
+
+            verify(poolMemberRepository, never()).findByPoolId(any());
+            verify(strategy).updateDetails(pool, request);
+        }
+
+        @Test
+        void activityLocationChangeIsRejectedWithActivityMessage() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 2);
+            pool.setType(PoolType.ACTIVITY);
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
+                    member(userExternalId, ApprovalStatus.CONFIRMED),
+                    member(UUID.randomUUID(), ApprovalStatus.CONFIRMED)));
+            UpdatePoolRequest request = new UpdatePoolRequest(
+                    null, null, null, null, null, null, "Brahmpuri", null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, request))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("The activity name and location can't be changed once someone has requested to join.");
+            verify(strategy, never()).updateDetails(any(), any());
+        }
+
+        @Test
+        void unknownPoolIsNotFound() {
+            when(poolRepository.findByExternalId(poolExternalId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, pickup("Gate")))
+                    .isInstanceOf(ResourceNotFoundException.class);
         }
     }
 }
