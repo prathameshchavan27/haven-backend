@@ -112,8 +112,12 @@ class PoolServiceImplTest {
     }
 
     private CreatePoolRequest createRequest(int capacity, Boolean creatorJoining) {
+        return createRequest(hubExternalId, capacity, creatorJoining);
+    }
+
+    private CreatePoolRequest createRequest(UUID hostelHubId, int capacity, Boolean creatorJoining) {
         return new CreatePoolRequest(
-                PoolType.TRANSPORT, hubExternalId, capacity, creatorJoining,
+                PoolType.TRANSPORT, hostelHubId, capacity, creatorJoining,
                 waypointExternalId, "Gate", null, VehicleCategory.CAB, null,
                 null, null, null, null, null, null, null
         );
@@ -193,6 +197,20 @@ class PoolServiceImplTest {
 
             assertThat(response.status()).isEqualTo(PoolStatus.OPEN);
             assertThat(response.filledSeats()).isZero();
+        }
+
+        @Test
+        void poolWithoutHostelIsCreatedWithoutLookingOneUp() {
+            when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
+
+            PoolResponse response = poolService.createPool(createRequest(null, 4, true));
+
+            ArgumentCaptor<Pool> savedPool = ArgumentCaptor.forClass(Pool.class);
+            verify(poolRepository).save(savedPool.capture());
+            assertThat(savedPool.getValue().getHostelHub()).isNull();
+            assertThat(response.hostelHubId()).isNull();
+            assertThat(response.filledSeats()).isEqualTo(1);
+            verify(hostelRepository, never()).findByExternalId(any());
         }
 
         @Test

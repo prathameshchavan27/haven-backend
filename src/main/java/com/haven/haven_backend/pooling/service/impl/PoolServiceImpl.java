@@ -65,8 +65,12 @@ public class PoolServiceImpl implements PoolService {
                 .getAuthentication()
                 .getPrincipal();
 
-        HostelHub hostelHub = hostelRepository.findByExternalId(request.hostelHubId())
-                .orElseThrow(() -> new ResourceNotFoundException("HOSTEL_HUB", request.hostelHubId()));
+        // The hostel is optional; a given id must exist.
+        HostelHub hostelHub = null;
+        if (request.hostelHubId() != null) {
+            hostelHub = hostelRepository.findByExternalId(request.hostelHubId())
+                    .orElseThrow(() -> new ResourceNotFoundException("HOSTEL_HUB", request.hostelHubId()));
+        }
 
         Pool pool = Pool.builder()
                 .ownerId(user.getExternalId())
@@ -100,14 +104,15 @@ public class PoolServiceImpl implements PoolService {
         }
 
         log.info("Pool created: poolId={}, type={}, hostelId={}, capacity={}, creatorJoining={}, status={}",
-                pool.getExternalId(), pool.getType(), hostelHub.getExternalId(), pool.getCapacity(),
+                pool.getExternalId(), pool.getType(), hostelHub != null ? hostelHub.getExternalId() : null,
+                pool.getCapacity(),
                 Boolean.TRUE.equals(request.creatorJoining()), pool.getStatus());
 
         return new PoolResponse(
                 pool.getExternalId(),
                 pool.getType(),
                 pool.getOwnerId(),
-                pool.getHostelHub().getExternalId(),
+                hostelHub != null ? hostelHub.getExternalId() : null,
                 pool.getCapacity(),
                 pool.getFilledSeats(),
                 pool.getCapacity() - pool.getFilledSeats(),
