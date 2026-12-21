@@ -58,7 +58,7 @@ class TransportPoolStrategyTest {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, UUID.randomUUID(), 4, true,
                 waypointId, "Main gate", destinationName, VehicleCategory.CAB, departure,
-                null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null
         );
     }
 
@@ -175,7 +175,7 @@ class TransportPoolStrategyTest {
     }
 
     private UpdatePoolRequest transportUpdate(String pickup, String destination, VehicleCategory vehicle, LocalDateTime departure) {
-        return new UpdatePoolRequest(null, pickup, destination, vehicle, departure, null, null, null, null, null, null, null);
+        return new UpdatePoolRequest(null, pickup, destination, vehicle, departure, null, null, null, null, null, null, null, null);
     }
 
     @Test
@@ -218,7 +218,7 @@ class TransportPoolStrategyTest {
     @Test
     void updateDetailsRejectsActivityFields() {
         UpdatePoolRequest request = new UpdatePoolRequest(
-                null, null, null, null, null, "Rafting", null, null, null, null, null, null);
+                null, null, null, null, null, "Rafting", null, null, null, null, null, null, null);
 
         assertThatThrownBy(() -> strategy.updateDetails(pool, request))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -229,7 +229,7 @@ class TransportPoolStrategyTest {
     @Test
     void updateDetailsWithOnlyCapacityDoesNothing() {
         strategy.updateDetails(pool, new UpdatePoolRequest(
-                6, null, null, null, null, null, null, null, null, null, null, null));
+                6, null, null, null, null, null, null, null, null, null, null, null, null));
 
         verify(repository, never()).findByPoolId(any());
     }

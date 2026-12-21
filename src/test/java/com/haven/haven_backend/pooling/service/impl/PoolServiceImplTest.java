@@ -116,7 +116,7 @@ class PoolServiceImplTest {
         return new CreatePoolRequest(
                 PoolType.TRANSPORT, hubExternalId, capacity, creatorJoining,
                 waypointExternalId, "Gate", null, VehicleCategory.CAB, null,
-                null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null
         );
     }
 
@@ -653,15 +653,15 @@ class PoolServiceImplTest {
         }
 
         private UpdatePoolRequest capacity(int capacity) {
-            return new UpdatePoolRequest(capacity, null, null, null, null, null, null, null, null, null, null, null);
+            return new UpdatePoolRequest(capacity, null, null, null, null, null, null, null, null, null, null, null, null);
         }
 
         private UpdatePoolRequest pickup(String pickupLocation) {
-            return new UpdatePoolRequest(null, pickupLocation, null, null, null, null, null, null, null, null, null, null);
+            return new UpdatePoolRequest(null, pickupLocation, null, null, null, null, null, null, null, null, null, null, null);
         }
 
         private UpdatePoolRequest rename(String destination) {
-            return new UpdatePoolRequest(null, null, destination, null, null, null, null, null, null, null, null, null);
+            return new UpdatePoolRequest(null, null, destination, null, null, null, null, null, null, null, null, null, null);
         }
 
         private PoolMember member(UUID passengerId, ApprovalStatus status) {
@@ -751,7 +751,7 @@ class PoolServiceImplTest {
 
             assertThatThrownBy(() -> poolService.updatePool(poolExternalId, rename("Kedarnath")))
                     .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("The destination can't be renamed once someone has requested to join.");
+                    .hasMessage("The destination can't be changed once someone has requested to join.");
             verify(strategy, never()).updateDetails(any(), any());
         }
 
@@ -775,12 +775,28 @@ class PoolServiceImplTest {
             Pool pool = ownedPool(PoolStatus.OPEN, 4, 1);
             when(poolStrategyFactory.getStrategy(PoolType.TRANSPORT)).thenReturn(strategy);
             UpdatePoolRequest request = new UpdatePoolRequest(
-                    null, null, null, null, null, "Rafting", null, null, null, null, null, null);
+                    null, null, null, null, null, "Rafting", null, null, null, null, null, null, null);
 
             poolService.updatePool(poolExternalId, request);
 
             verify(poolMemberRepository, never()).findByPoolId(any());
             verify(strategy).updateDetails(pool, request);
+        }
+
+        @Test
+        void activityLocationChangeIsRejectedWithActivityMessage() {
+            Pool pool = ownedPool(PoolStatus.OPEN, 4, 2);
+            pool.setType(PoolType.ACTIVITY);
+            when(poolMemberRepository.findByPoolId(10L)).thenReturn(List.of(
+                    member(userExternalId, ApprovalStatus.CONFIRMED),
+                    member(UUID.randomUUID(), ApprovalStatus.CONFIRMED)));
+            UpdatePoolRequest request = new UpdatePoolRequest(
+                    null, null, null, null, null, null, "Brahmpuri", null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> poolService.updatePool(poolExternalId, request))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("The activity name and location can't be changed once someone has requested to join.");
+            verify(strategy, never()).updateDetails(any(), any());
         }
 
         @Test
