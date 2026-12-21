@@ -6,6 +6,7 @@ import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.itinerary.entity.Waypoint;
 import com.haven.haven_backend.itinerary.repository.WaypointRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.request.UpdatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.TransportPoolDetailsResponse;
 import com.haven.haven_backend.pooling.entity.Pool;
 import com.haven.haven_backend.pooling.entity.TransportPoolDetails;
@@ -171,5 +172,65 @@ class TransportPoolStrategyTest {
 
         assertThatThrownBy(() -> strategy.getDetailsResponse(pool))
                 .isInstanceOf(NoSuchElementException.class);
+    }
+
+    private UpdatePoolRequest transportUpdate(String pickup, String destination, VehicleCategory vehicle, LocalDateTime departure) {
+        return new UpdatePoolRequest(null, pickup, destination, vehicle, departure, null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void updateDetailsAppliesGivenFields() {
+        TransportPoolDetails details = TransportPoolDetails.builder().poolId(42L).customPickupLocation("Gate")
+                .targetDestinationName("Badrinath").vehicleCategory(VehicleCategory.CAB).build();
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(details));
+        LocalDateTime departure = LocalDateTime.of(2026, 12, 25, 6, 0);
+
+        strategy.updateDetails(pool, transportUpdate(" Bus stand ", " Kedarnath ", VehicleCategory.SCOOTER, departure));
+
+        assertThat(details.getCustomPickupLocation()).isEqualTo("Bus stand");
+        assertThat(details.getTargetDestinationName()).isEqualTo("Kedarnath");
+        assertThat(details.getVehicleCategory()).isEqualTo(VehicleCategory.SCOOTER);
+        assertThat(details.getDepartureTime()).isEqualTo(departure);
+    }
+
+    @Test
+    void updateDetailsLeavesMissingFieldsAndClearsEmptyPickup() {
+        TransportPoolDetails details = TransportPoolDetails.builder().poolId(42L).customPickupLocation("Gate")
+                .targetDestinationName("Badrinath").vehicleCategory(VehicleCategory.CAB).build();
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(details));
+
+        strategy.updateDetails(pool, transportUpdate("", null, null, null));
+
+        assertThat(details.getCustomPickupLocation()).isNull();
+        assertThat(details.getTargetDestinationName()).isEqualTo("Badrinath");
+        assertThat(details.getVehicleCategory()).isEqualTo(VehicleCategory.CAB);
+    }
+
+    @Test
+    void updateDetailsRejectsBlankDestination() {
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(TransportPoolDetails.builder().build()));
+
+        assertThatThrownBy(() -> strategy.updateDetails(pool, transportUpdate(null, "  ", null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("targetDestinationName can't be blank");
+    }
+
+    @Test
+    void updateDetailsRejectsActivityFields() {
+        UpdatePoolRequest request = new UpdatePoolRequest(
+                null, null, null, null, null, "Rafting", null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> strategy.updateDetails(pool, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Activity fields can't be set on a TRANSPORT pool");
+        verify(repository, never()).findByPoolId(any());
+    }
+
+    @Test
+    void updateDetailsWithOnlyCapacityDoesNothing() {
+        strategy.updateDetails(pool, new UpdatePoolRequest(
+                6, null, null, null, null, null, null, null, null, null, null, null));
+
+        verify(repository, never()).findByPoolId(any());
     }
 }

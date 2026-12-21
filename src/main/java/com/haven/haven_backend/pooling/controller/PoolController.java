@@ -4,6 +4,7 @@ import com.haven.haven_backend.common.enums.PoolStatus;
 import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
 import com.haven.haven_backend.pooling.dto.request.JoinPoolRequest;
+import com.haven.haven_backend.pooling.dto.request.UpdatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolMemberResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolResponse;
@@ -38,6 +39,11 @@ public class PoolController {
     @GetMapping("/{poolExternalId}")
     public ResponseEntity<PoolResponse> getPool(@PathVariable UUID poolExternalId) {
         return ResponseEntity.status(HttpStatus.OK).body(poolService.getPool(poolExternalId));
+    }
+
+    @PatchMapping("/{poolExternalId}")
+    public ResponseEntity<PoolResponse> updatePool(@PathVariable UUID poolExternalId, @Valid @RequestBody UpdatePoolRequest request) {
+        return ResponseEntity.status(HttpStatus.OK).body(poolService.updatePool(poolExternalId, request));
     }
 
     @PostMapping("/{poolExternalId}/join")

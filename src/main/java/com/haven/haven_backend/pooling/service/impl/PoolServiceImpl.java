@@ -9,6 +9,7 @@ import com.haven.haven_backend.common.enums.PoolType;
 import com.haven.haven_backend.identity.entity.User;
 import com.haven.haven_backend.identity.repository.UserRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.request.UpdatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.JoinPoolResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolDetailsResponse;
 import com.haven.haven_backend.pooling.dto.response.PoolMemberResponse;
@@ -142,6 +143,59 @@ public class PoolServiceImpl implements PoolService {
                 pool.getCreatedAt(),
                 pool.getUpdatedAt()
         );
+    }
+
+    @Override
+    public PoolResponse updatePool(UUID poolExternalId, UpdatePoolRequest request) {
+        Pool pool = poolRepository.findByExternalId(poolExternalId)
+                .orElseThrow(() -> new ResourceNotFoundException("POOL", poolExternalId));
+
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof User user) || !user.getExternalId().equals(pool.getOwnerId())) {
+            throw new ForbiddenOperationException("Only the pool owner can edit the pool.");
+        }
+
+        if (pool.getStatus() != PoolStatus.OPEN && pool.getStatus() != PoolStatus.LOCKED) {
+            throw new IllegalStateException("Only open or locked pools can be edited.");
+        }
+
+        // People asked to join for this destination or activity, so it can't be renamed under them.
+        // The other type's name field is rejected by the strategy instead.
+        boolean renames = pool.getType() == PoolType.TRANSPORT
+                ? request.targetDestinationName() != null
+                : request.activityName() != null;
+        if (renames && hasOtherActiveMembers(pool)) {
+            throw new IllegalStateException("The destination can't be renamed once someone has requested to join.");
+        }
+
+        if (request.capacity() != null && !request.capacity().equals(pool.getCapacity())) {
+            if (pool.getStatus() != PoolStatus.OPEN) {
+                throw new IllegalStateException("Capacity can only be changed while the pool is open.");
+            }
+            if (request.capacity() < pool.getFilledSeats()) {
+                throw new IllegalStateException(
+                        "Capacity can't be below the " + pool.getFilledSeats() + " seats already taken.");
+            }
+            pool.setCapacity(request.capacity());
+            if (pool.getFilledSeats().equals(pool.getCapacity())) {
+                pool.setStatus(poolStateMachine.transition(pool.getStatus(), PoolEvent.POOL_BECAME_FULL));
+            }
+        }
+
+        PoolStrategy strategy = poolStrategyFactory.getStrategy(pool.getType());
+        strategy.updateDetails(pool, request);
+
+        log.info("Pool updated: poolId={}, capacity={}, status={}",
+                pool.getExternalId(), pool.getCapacity(), pool.getStatus());
+
+        return getPool(poolExternalId);
+    }
+
+    private boolean hasOtherActiveMembers(Pool pool) {
+        return poolMemberRepository.findByPoolId(pool.getId()).stream()
+                .anyMatch(member -> !member.getPassengerId().equals(pool.getOwnerId())
+                        && (member.getApprovalStatus() == ApprovalStatus.PENDING
+                        || member.getApprovalStatus() == ApprovalStatus.CONFIRMED));
     }
 
     @Override
