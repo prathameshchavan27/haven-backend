@@ -5,6 +5,7 @@ import com.haven.haven_backend.common.exceptions.ResourceNotFoundException;
 import com.haven.haven_backend.itinerary.entity.Waypoint;
 import com.haven.haven_backend.itinerary.repository.WaypointRepository;
 import com.haven.haven_backend.pooling.dto.request.CreatePoolRequest;
+import com.haven.haven_backend.pooling.dto.request.UpdatePoolRequest;
 import com.haven.haven_backend.pooling.dto.response.ActivityPoolDetailsResponse;
 import com.haven.haven_backend.pooling.entity.ActivityPoolDetails;
 import com.haven.haven_backend.pooling.entity.Pool;
@@ -161,5 +162,54 @@ class ActivityPoolStrategyTest {
 
         assertThat(strategy.getDetailsResponse(pool)).isNull();
         verify(poolMapper, never()).toActivityDetailsResponse(any(), any());
+    }
+
+    @Test
+    void updateDetailsAppliesGivenFieldsAndClearsEmptyText() {
+        ActivityPoolDetails details = ActivityPoolDetails.builder().poolId(42L).activityName("Rafting")
+                .meetingPoint("Lobby").activityTime(start).bookingUrl("https://example.com/old").build();
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(details));
+        LocalDateTime later = start.plusHours(2);
+
+        strategy.updateDetails(pool, new UpdatePoolRequest(
+                null, null, null, null, null,
+                " River rafting ", "", later, 120, new BigDecimal("1200"), " Bring water ", ""));
+
+        assertThat(details.getActivityName()).isEqualTo("River rafting");
+        assertThat(details.getMeetingPoint()).isNull();
+        assertThat(details.getActivityTime()).isEqualTo(later);
+        assertThat(details.getDurationMinutes()).isEqualTo(120);
+        assertThat(details.getPricePerPerson()).isEqualByComparingTo("1200");
+        assertThat(details.getDescription()).isEqualTo("Bring water");
+        assertThat(details.getBookingUrl()).isNull();
+    }
+
+    @Test
+    void updateDetailsRejectsBlankName() {
+        when(repository.findByPoolId(42L)).thenReturn(Optional.of(ActivityPoolDetails.builder().build()));
+
+        assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
+                null, null, null, null, null, " ", null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("activityName can't be blank");
+    }
+
+    @Test
+    void updateDetailsRejectsTransportFields() {
+        assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
+                null, "Gate", null, null, null, null, null, null, null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Transport fields can't be set on an ACTIVITY pool");
+        verify(repository, never()).findByPoolId(any());
+    }
+
+    @Test
+    void updatingPoolWithoutDetailsIsRejected() {
+        when(repository.findByPoolId(42L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> strategy.updateDetails(pool, new UpdatePoolRequest(
+                null, null, null, null, null, null, "Lobby", null, null, null, null, null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("This pool has no activity details to update.");
     }
 }
